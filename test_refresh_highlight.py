@@ -1,0 +1,59 @@
+import sys
+sys.path.insert(0,'vendor')
+import chess
+from app import App
+
+
+class Canvas:
+    def __init__(self):self.rectangles=[]
+    def delete(self,*args):pass
+    def winfo_width(self):return 600
+    def winfo_height(self):return 600
+    def create_rectangle(self,*args,**kw):self.rectangles.append((args,kw))
+    def create_text(self,*args,**kw):pass
+    def create_oval(self,*args,**kw):pass
+
+
+app=App.__new__(App)
+app.board=chess.Board(); app.orientation=True; app.selected=None
+app.muted='#ffffff'; app.tracking_paused=False
+app.suggested_move=chess.Move.from_uci('e2e4'); app.suggestion_fen=app.board.fen()
+for orientation in (True,False):
+    app.orientation=orientation
+    canvas=Canvas(); app.draw_on(canvas)
+    colors=[kw.get('outline') for _,kw in canvas.rectangles]
+    assert colors.count('#f5bb32')==1 and colors.count('#48bfe3')==1
+app.tracking_paused=True
+canvas=Canvas(); app.draw_on(canvas)
+assert all(kw.get('outline')!='#f5bb32' for _,kw in canvas.rectangles)
+app.tracking_paused=False; app.board.push_uci('e2e4')
+canvas=Canvas(); app.draw_on(canvas)
+assert all(kw.get('outline')!='#f5bb32' for _,kw in canvas.rectangles)
+print('Suggestion squares, orientation, paused and stale states: OK')
+
+from PIL import Image
+import queue
+from types import SimpleNamespace
+
+image=Image.open('reference_checkmate.png').convert('RGB')
+class Frames:
+    origin=(0,0)
+    def frame(self):return image.copy()
+class Root:
+    def after(self,*args):pass
+app=App.__new__(App)
+app.running=True; app.mode='checkmate'; app.refreshing=False
+app.tracking_paused=False; app.analysis_id=0; app.tracking_id=1
+app.refresh_events=queue.Queue(); app.phone_frames=Frames()
+app.area={'left':0,'top':0,'width':image.width,'height':image.height}
+app.orientation=True; app.piece_reader=None; app.root=Root()
+app.board=chess.Board('6k1/2p1q2p/1p4pB/p2pr3/3P2Q1/3P2PP/5P2/6K1 w - - 0 34')
+app.draw=lambda:None
+app.refresh_position()
+event=app.refresh_events.get(timeout=10); app.refresh_events.put(event)
+app.receive_refresh()
+assert not app.refreshing and app.tracking_paused and event[1] is not None
+app.busy=False; app.analyzed=app.board.fen()
+app.receive_checkmate(event[1])
+assert not app.tracking_paused
+print('Refresh reads a fresh frame and waits for confirmation: OK')

@@ -1,0 +1,11 @@
+.venv/
+vendor/
+__pycache__/
+*.pyc
+engine/
+stockfish.zip
+recognition.log
+board_profile.*
+move_session.json
+diagnostic_board.png
+.env
