@@ -110,13 +110,41 @@ def highlighted_squares(image, white_bottom=True):
     return squares
 
 
-def infer_turn(board, image, white_bottom):
+def last_move_from_highlights(board, image, white_bottom=True):
+    """Return (color, move, original piece type) from the last-move squares."""
     squares = highlighted_squares(image, white_bottom)
     occupied = [s for s in squares if board.piece_at(s)]
     if len(squares) == 2 and len(occupied) == 1:
-        return not board.piece_at(occupied[0]).color
+        target=occupied[0]; source=next(s for s in squares if s!=target)
+        piece=board.piece_at(target)
+        dx=abs(chess.square_file(target)-chess.square_file(source))
+        dy=chess.square_rank(target)-chess.square_rank(source)
+        kind=piece.piece_type
+        if kind==chess.PAWN:
+            valid=(dy==(1 if piece.color else -1) and dx<=1) or (dx==0 and dy==(2 if piece.color else -2))
+        elif kind==chess.KNIGHT:valid=sorted((dx,abs(dy)))==[1,2]
+        elif kind==chess.KING:valid=max(dx,abs(dy))==1
+        elif kind==chess.BISHOP:valid=dx==abs(dy) and dx>0
+        elif kind==chess.ROOK:valid=(dx==0 or dy==0) and source!=target
+        else:valid=(dx==abs(dy) or dx==0 or dy==0) and source!=target
+        if valid and not (chess.between(source,target) & board.occupied):
+            return piece.color,chess.Move(source,target),kind
+        # A promoted piece may have arrived on the last rank as a pawn.
+        if (kind in (chess.QUEEN,chess.ROOK,chess.BISHOP,chess.KNIGHT)
+                and chess.square_rank(target)==(7 if piece.color else 0)
+                and dy==(1 if piece.color else -1) and dx<=1):
+            return piece.color,chess.Move(source,target,promotion=kind),chess.PAWN
     if len(squares) == 4:
         kings = [s for s in occupied if board.piece_type_at(s) == chess.KING]
         if len(kings) == 1:
-            return not board.piece_at(kings[0]).color
+            target=kings[0]; color=board.piece_at(target).color
+            rank=0 if color else 7; source=chess.square(4,rank)
+            if (source in squares and not board.piece_at(source)
+                    and chess.square_rank(target)==rank and chess.square_file(target) in (2,6)):
+                return color,chess.Move(source,target),chess.KING
     return None
+
+
+def infer_turn(board, image, white_bottom):
+    last=last_move_from_highlights(board,image,white_bottom)
+    return not last[0] if last else None

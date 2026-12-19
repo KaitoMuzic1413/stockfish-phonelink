@@ -3,7 +3,7 @@ sys.path.insert(0, 'vendor')
 from PIL import Image, ImageDraw
 import chess
 from app import App, describe_move
-from piece_recognizer import PieceRecognizer, REFERENCES, board_visible, infer_turn
+from piece_recognizer import PieceRecognizer, REFERENCES, board_visible, infer_turn, last_move_from_highlights
 
 reader=PieceRecognizer()
 for name,fen in REFERENCES:
@@ -15,6 +15,10 @@ for name,fen in REFERENCES:
         assert actual.board_fen()==expected.board_fen(), (name,size,actual.board_fen())
         assert board_visible(scaled)
     assert infer_turn(expected,image,True)==chess.WHITE
+    last=last_move_from_highlights(expected,image,True)
+    assert last and last[0]==chess.BLACK
+    if name=='reference_checkmate.png':assert last[1].uci()=='e2e5'
+    if name=='reference_opening.png':assert last[1].uci()=='b8c6'
     covered=image.copy()
     ImageDraw.Draw(covered).rectangle((0,0,image.width//3,image.height//3),fill=(45,45,45))
     assert not board_visible(covered)
@@ -32,6 +36,7 @@ class Value:
 app=App.__new__(App)
 app.board=chess.Board(); app.board.push_uci('e2e4')
 app.orientation=True; app.tracking_paused=False
+app.refresh_metadata_pending=False
 app.sync_signature=None; app.sync_count=0; app.analyzed=None; app.busy=False
 app.move=Value(); app.line=Value()
 app.draw=lambda:None

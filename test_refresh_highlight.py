@@ -49,11 +49,24 @@ app.area={'left':0,'top':0,'width':image.width,'height':image.height}
 app.orientation=True; app.piece_reader=None; app.root=Root()
 app.board=chess.Board('6k1/2p1q2p/1p4pB/p2pr3/3P2Q1/3P2PP/5P2/6K1 w - - 0 34')
 app.draw=lambda:None
+app.fen=SimpleNamespace(set=lambda value:None)
+app.update_history=lambda:None
+app.busy=True
+app.scan_inflight=None; app.next_scan_at=0
 app.refresh_position()
 event=app.refresh_events.get(timeout=10); app.refresh_events.put(event)
 app.receive_refresh()
 assert not app.refreshing and app.tracking_paused and event[1] is not None
-app.busy=False; app.analyzed=app.board.fen()
+app.analyzed=app.board.fen()
 app.receive_checkmate(event[1])
 assert not app.tracking_paused
+assert app.last_moves[chess.BLACK].startswith('Xe e2 lên e5')
+assert app.board.turn==chess.WHITE
+scans=[]
+app.tick=lambda token:scans.append(token)
+app.ensure_tracking(); app.ensure_tracking()
+assert scans==[app.tracking_id,app.tracking_id]
+app.scan_inflight=app.tracking_id
+app.ensure_tracking()
+assert len(scans)==2
 print('Refresh reads a fresh frame and waits for confirmation: OK')

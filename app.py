@@ -12,7 +12,8 @@ from PIL import Image, ImageTk, ImageStat, ImageChops
 from board_locator import locate_board, inspect_start
 from move_reader import strip_box, read_row, infer_bottom, extend_history
 from phone_capture import phone_window, WindowFrames
-from piece_recognizer import PieceRecognizer, is_green_board, board_visible, infer_turn
+from piece_recognizer import (PieceRecognizer, is_green_board, board_visible, infer_turn,
+                              last_move_from_highlights)
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 logging.basicConfig(filename=os.path.join(ROOT,'recognition.log'),level=logging.INFO,
@@ -83,6 +84,8 @@ class App:
         self.suggested_move=None; self.suggestion_fen=None
         self.analysis_id=0
         self.refresh_events=queue.Queue(); self.refreshing=False
+        self.refresh_metadata_pending=False; self.start_after_scan=True
+        self.scan_inflight=None; self.next_scan_at=0; self.refresh_started=0
         self.last_relocate=0
         self.template_fen=chess.STARTING_FEN
         header=ttk.Frame(root,style='App.TFrame',padding=(20,12)); header.pack(fill='x')
@@ -255,6 +258,28 @@ class App:
     def update_history(self):
         self.history_label.config(text=f"Trắng  {self.last_moves[chess.WHITE]}\nĐen  {self.last_moves[chess.BLACK]}")
 
+    def sync_highlighted_move(self,image):
+        """Read the last mover from the current board's highlighted squares."""
+        last=last_move_from_highlights(self.board,image,self.orientation)
+        description=None; color=None
+        if last:
+            color,move,kind=last
+            checked=self.board.copy(stack=False); checked.turn=not color; checked.ep_square=None
+            if checked.is_valid():
+                if self.board.turn!=checked.turn:
+                    self.board=checked; self.analyzed=None
+                description=(f'{PIECE_NAMES[kind]} {chess.square_name(move.from_square)} '
+                             f'{move_direction(move,self.orientation)} {chess.square_name(move.to_square)}')
+                if self.board.move_stack and self.board.peek().from_square==move.from_square and self.board.peek().to_square==move.to_square:
+                    before=self.board.copy(); known=before.pop()
+                    description=describe_move(before,known,self.orientation)
+        if description is None and self.board.move_stack:
+            before=self.board.copy(); known=before.pop()
+            color=before.turn; description=describe_move(before,known,self.orientation)
+        self.last_moves={chess.WHITE:'—',chess.BLACK:'—'}
+        if description is not None:self.last_moves[color]=description
+        return description is not None
+
     def checkmate_reader(self):
         if self.piece_reader is None:self.piece_reader=PieceRecognizer()
         return self.piece_reader
@@ -303,8 +328,9 @@ class App:
         self.orientation=orientation; self.analyzed=None; self.selected=None
         self.sync_signature=None; self.sync_count=0
         self.last_moves={chess.WHITE:'—',chess.BLACK:'—'}
-        self.fen.set(board.fen()); self.draw(); self.update_history()
-        logging.info('Checkmate synchronized: %s',board.fen())
+        self.sync_highlighted_move(image)
+        self.fen.set(self.board.fen()); self.draw(); self.update_history()
+        logging.info('Checkmate synchronized: %s',self.board.fen())
         return True
 
     def apply_checkmate(self,placement,image):
@@ -413,8 +439,9 @@ class App:
         self.last_moves={chess.WHITE:'—',chess.BLACK:'—'}; self.update_history()
         self.fen.set(board.fen()); self.draw(); self.save_session()
         return True
-    def auto_find(self):
+    def auto_find(self,start_after=True):
         if self.detecting:return
+        self.start_after_scan=start_after
         self.detecting=True; self.tracking_id+=1; token=self.tracking_id
         logging.info('Starting board search')
         self.status.config(text='Đang tìm bàn trong Phone Link…')
@@ -568,15 +595,17 @@ class App:
         self.update_tracking_buttons()
         self.read_failures=0; self.last_ocr=0
         self.sync_signature=None; self.sync_count=0; self.tracking_paused=False
+        self.scan_inflight=None; self.next_scan_at=0
         self.last_relocate=0
         logging.info('Tracking started in %s mode',self.mode)
         self.status.config(text='Đang theo dõi cả hai bên…')
         self.root.deiconify(); self.place_main_beside_phone(); self.show_hud()
-        token=self.tracking_id; self.root.after(200,lambda:self.tick(token))
     def stop_tracking(self,restore=True):
         self.running=False; self.tracking_id+=1; self.last_candidate=None; self.hide_hud()
         self.refreshing=False
+        self.scan_inflight=None
         self.detecting=False
+        self.refresh_metadata_pending=False
         self.update_tracking_buttons()
         self.tracking_paused=False
         self.suggested_move=None; self.suggestion_fen=None
@@ -588,10 +617,12 @@ class App:
     def refresh_position(self):
         if self.refreshing:return
         if not self.running:
-            self.auto_find(); return
+            self.auto_find(start_after=False); return
         if self.mode!='checkmate':
             self.stop_tracking(restore=False); self.auto_find(); return
         self.refreshing=True; self.tracking_paused=True
+        self.refresh_started=time.monotonic()
+        self.refresh_metadata_pending=True
         self.analysis_id+=1
         self.suggested_move=None; self.suggestion_fen=None; self.analyzed=None
         self.draw()
@@ -602,19 +633,12 @@ class App:
                 if not frames:raise RuntimeError('Chưa có hình Phone Link.')
                 full=frames.frame()
                 ox,oy=frames.origin
-                box=(area['left']-ox,area['top']-oy,
-                     area['left']-ox+area['width'],area['top']-oy+area['height'])
-                image=full.crop(box); placement=self.read_checkmate(image,orientation)
-                if placement is None:
-                    box=locate_board(full)
-                    if box:
-                        image=full.crop(box); placement=self.read_checkmate(image,orientation)
-                        if placement is not None:
-                            x,y,x2,y2=box
-                            new_area={'left':ox+x,'top':oy+y,'width':x2-x,'height':y2-y}
-                        else:new_area=None
-                    else:new_area=None
-                else:new_area=None
+                box=locate_board(full); placement=None; new_area=None
+                if box:
+                    image=full.crop(box); placement=self.read_checkmate(image,orientation)
+                    if placement is not None:
+                        x,y,x2,y2=box
+                        new_area={'left':ox+x,'top':oy+y,'width':x2-x,'height':y2-y}
                 candidate={'placement':placement,'image':image,'area':new_area} if placement is not None else None
                 self.refresh_events.put((token,candidate,None))
             except Exception as e:self.refresh_events.put((token,None,str(e)))
@@ -626,14 +650,18 @@ class App:
             except queue.Empty:break
             if token!=self.tracking_id or not self.running:continue
             self.refreshing=False; self.sync_signature=None; self.sync_count=0
-            if candidate is not None and not error:
-                # Require the next live frame to agree before resuming suggestions.
-                self.receive_checkmate(candidate)
-            else:
+            try:
+                if candidate is not None and not error:
+                    self.receive_checkmate(candidate)
+                else:
+                    self.tracking_paused=True
+                    if error:logging.warning('Refresh failed: %s',error)
+                self.draw()
+            except Exception:
                 self.tracking_paused=True
-                if error:logging.warning('Refresh failed: %s',error)
-            self.draw()
-            self.root.after(250,lambda token=token:self.tick(token))
+                logging.exception('Refresh synchronization failed')
+            finally:
+                self.scan_inflight=None; self.next_scan_at=0
     def place_main_beside_phone(self):
         bounds=self.screen_bounds or {'left':0,'top':0,'width':self.root.winfo_screenwidth(),'height':self.root.winfo_screenheight()}
         l,t=bounds['left'],bounds['top']; r,b=l+bounds['width'],t+bounds['height']
@@ -722,6 +750,8 @@ class App:
         return candidate if close>=52 else None
     def tick(self,token):
         if not self.running or token!=self.tracking_id:return
+        if self.scan_inflight==token:return
+        self.scan_inflight=token
         area=self.area.copy(); board=self.board.copy(); templates=self.templates; orientation=self.orientation
         mode=self.mode; history=list(self.move_history); strip=self.strip_area; frames=self.phone_frames
         last_ocr=self.last_ocr
@@ -729,6 +759,24 @@ class App:
         def work():
             try:
                 if mode=='checkmate':
+                    if frames is None:
+                        target=phone_window()
+                        if not target:raise RuntimeError('Đang chờ cửa sổ Phone Link.')
+                        fresh=WindowFrames(target)
+                        try:
+                            full=fresh.frame(); box=locate_board(full)
+                            image=full.crop(box) if box else None
+                            placement=self.read_checkmate(image,orientation) if image else None
+                            if placement is None:
+                                fresh.close()
+                                self.track_events.put((token,board.fen(),None,None)); return
+                            x,y,x2,y2=box
+                            new_area={'left':fresh.origin[0]+x,'top':fresh.origin[1]+y,
+                                      'width':x2-x,'height':y2-y}
+                            candidate={'placement':placement,'image':image,'area':new_area,'frames':fresh}
+                            self.track_events.put((token,board.fen(),candidate,None)); return
+                        except Exception:
+                            fresh.close(); raise
                     image=grab(area)
                     placement=self.read_checkmate(image,orientation)
                     new_area=None
@@ -756,19 +804,43 @@ class App:
                         candidate=[chess.Move.from_uci(m) for m in updated[len(history):]] or None
                 self.track_events.put((token,board.fen(),candidate,None))
             except Exception as e:self.track_events.put((token,board.fen(),None,str(e)))
-        threading.Thread(target=work,daemon=True).start()
+        try:threading.Thread(target=work,daemon=True).start()
+        except Exception:
+            self.scan_inflight=None
+            raise
+
+    def ensure_tracking(self):
+        """Keep exactly one scan in flight, including after a manual refresh."""
+        if not self.running:return
+        now=time.monotonic()
+        if self.refreshing:
+            if now-self.refresh_started<20:return
+            logging.warning('Refresh timed out; resuming live scans')
+            self.refreshing=False; self.tracking_id+=1
+            self.tracking_paused=True
+        if self.scan_inflight!=self.tracking_id and now>=self.next_scan_at:
+            self.tick(self.tracking_id)
     def receive_tracking(self):
         while True:
             try:token,fen,candidate,error=self.track_events.get_nowait()
             except queue.Empty:break
-            if not self.running or token!=self.tracking_id:continue
+            if not self.running or token!=self.tracking_id:
+                if isinstance(candidate,dict) and candidate.get('frames'):candidate['frames'].close()
+                continue
+            self.scan_inflight=None; self.next_scan_at=time.monotonic()+.25
+            if isinstance(candidate,dict) and candidate.get('frames'):
+                self.phone_frames=candidate['frames']
+                logging.info('Reconnected to Phone Link')
             if self.mode=='checkmate' and not error:
                 self.receive_checkmate(candidate)
-                self.root.after(250,lambda token=token:self.tick(token))
                 continue
             if error:
                 self.read_failures+=1
-                if self.mode=='checkmate':self.tracking_paused=True
+                if self.mode=='checkmate':
+                    self.tracking_paused=True
+                    self.next_scan_at=time.monotonic()+1
+                    if self.read_failures>=2 and self.phone_frames:
+                        self.phone_frames.close(); self.phone_frames=None
                 logging.warning('Tracking read failed (%s): %s',self.read_failures,error)
                 self.status.config(text='Đang thử đọc lại bàn: '+error)
             elif fen==self.board.fen():
@@ -788,7 +860,6 @@ class App:
                     self.analyze(self.board.copy())
                 elif self.board.turn!=self.orientation:
                     self.move.config(text='Chờ đối thủ'); self.line.config(text='')
-            self.root.after(250,lambda token=token:self.tick(token))
 
     def receive_checkmate(self,candidate):
         if candidate is None:
@@ -809,6 +880,11 @@ class App:
         if signature!=self.board.board_fen():
             self.tracking_paused=True
             return
+        if self.refresh_metadata_pending:
+            self.sync_highlighted_move(candidate['image'])
+            self.refresh_metadata_pending=False
+            self.fen.set(self.board.fen()); self.update_history()
+            self.analyzed=None; self.draw()
         was_paused=self.tracking_paused; self.tracking_paused=False
         if was_paused:self.draw()
         if self.board.turn==self.orientation and self.analyzed!=self.board.fen() and not self.busy:
@@ -841,6 +917,10 @@ class App:
                 self.root.deiconify()
                 self.status.config(text='Đã thấy bàn nhưng chưa đọc được thế cờ. Mở ván mới để lấy mẫu hoặc chọn vùng lại.')
                 continue
+            if not self.start_after_scan:
+                if frames:frames.close()
+                self.root.deiconify(); self.status.config(text='Đã quét thế cờ. Bấm Bắt đầu để theo dõi liên tục.')
+                continue
             self.phone_frames=frames; self.manual_selection=False
             if not self.engine:self.choose()
             if self.engine:self.start_tracking()
@@ -867,7 +947,10 @@ class App:
             except Exception as e:self.events.put((b.fen(),'Lỗi',str(e),None,request_id))
         threading.Thread(target=work,daemon=True).start()
     def poll(self):
+        # Schedule first so a failed UI callback cannot permanently stop polling.
+        self.root.after(150,self.poll)
         self.receive_auto(); self.receive_refresh(); self.receive_tracking()
+        self.ensure_tracking()
         try:
             while True:
                 fen,m,line,move,request_id=self.events.get_nowait(); self.busy=False
@@ -884,7 +967,6 @@ class App:
                                  'Tạm dừng · Chờ bàn cờ' if paused else self.move.cget('text'))
             self.hud_line.config(text='Giữ thế cờ cuối cùng' if paused else self.line.cget('text'))
             self.hud_last.config(text='Vừa đi  '+(self.last_moves[chess.WHITE] if self.board.turn==chess.BLACK else self.last_moves[chess.BLACK]))
-        self.root.after(150,self.poll)
     def manual(self):
         try:
             b=chess.Board(self.fen.get());
