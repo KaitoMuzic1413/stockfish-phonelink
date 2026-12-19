@@ -34,6 +34,7 @@ assert 'lên' in describe_move(board,chess.Move.from_uci('e2e4'))
 class Value:
     def config(self,**kwargs):pass
 app=App.__new__(App)
+app.running=True; app.status=Value()
 app.board=chess.Board(); app.board.push_uci('e2e4')
 app.orientation=True; app.tracking_paused=False
 app.refresh_metadata_pending=False
