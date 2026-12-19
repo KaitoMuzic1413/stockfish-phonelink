@@ -28,6 +28,23 @@ def scan_message(problem, detail=None):
     if problem=='capture_error' and detail:
         message+=' '+str(detail)[:160]
     return message
+
+def puzzle_position(placement, side):
+    """Build a puzzle position with the selected side to move."""
+    board=placement.copy(stack=False)
+    board.turn=side
+    board.castling_rights=chess.BB_EMPTY
+    board.ep_square=None
+    board.halfmove_clock=0; board.fullmove_number=1
+    return board if board.is_valid() else None
+
+def puzzle_line(board, moves, limit=6):
+    """Format the engine's continuation in standard chess notation."""
+    position=board.copy(stack=False); san=[]
+    for move in moves[:limit]:
+        if move not in position.legal_moves:break
+        san.append(position.san(move)); position.push(move)
+    return 'Tiếp diễn  ' + ' '.join(san) if san else ''
 logging.basicConfig(filename=os.path.join(ROOT,'recognition.log'),level=logging.INFO,
                     format='%(asctime)s %(levelname)s %(message)s',encoding='utf-8')
 PIECE_NAMES = {chess.PAWN:'Tốt', chess.KNIGHT:'Mã', chess.BISHOP:'Tượng',
@@ -96,6 +113,7 @@ class App:
         self.board=chess.Board(); self.area=None; self.templates={}; self.running=False
         self.white= tk.BooleanVar(value=not own_black); self.orientation=not own_black; self.engine=None; self.events=queue.Queue(); self.busy=False; self.analyzed=None; self.pending=False
         self.auto_color=tk.BooleanVar(value=True); self.auto_events=queue.Queue(); self.track_events=queue.Queue()
+        self.puzzle_mode=tk.BooleanVar(value=False); self.puzzle_active=False
         self.tracking_id=0; self.detecting=False; self.hud=None; self.viewer=None; self.screen_bounds=None; self.last_candidate=None
         self.template_orientation=self.orientation
         self.last_moves={chess.WHITE:'—',chess.BLACK:'—'}
@@ -148,6 +166,10 @@ class App:
         self.history_label=label('Trắng  —\nĐen  —','Muted.TLabel')
         ttk.Separator(f).pack(fill='x',pady=6)
         label('Theo dõi Phone Link','Section.TLabel')
+        ttk.Checkbutton(f,text='Chế độ Puzzle',variable=self.puzzle_mode,
+                        command=self.change_mode).pack(anchor='w',pady=(3,0))
+        label('Puzzle: chọn màu ở dưới bàn. Bên đó đi trước khi mở bài mới.',
+              'Muted.TLabel').pack_configure(pady=(2,4))
         label('Mở bàn trong Phone Link rồi bấm bắt đầu để tự tìm.','Muted.TLabel').pack_configure(pady=(3,6))
         ttk.Button(f,text='Chọn vùng bàn cờ',command=self.select).pack(fill='x',pady=3)
         self.start_button=ttk.Button(f,text='Bắt đầu',style='Accent.TButton',command=self.begin_tracking)
@@ -219,7 +241,18 @@ class App:
         self.area=None; self.templates={}; self.orientation=self.white.get()
         self.analyzed=None; self.selected=None; self.move.config(text='—'); self.line.config(text=''); self.draw()
         self.status.config(text='Đã đổi màu quân. Chọn lại vùng bàn cờ để theo dõi.')
-        if self.engine:self.analyze(self.board.copy())
+        if self.engine and not self.puzzle_active:self.analyze(self.board.copy())
+    def change_mode(self):
+        self.stop_tracking(restore=False)
+        self.puzzle_active=self.puzzle_mode.get()
+        self.auto_color.set(not self.puzzle_active)
+        self.manual_selection=False; self.area=None; self.templates={}
+        self.analyzed=None; self.selected=None
+        self.suggested_move=None; self.suggestion_fen=None
+        self.move.config(text='—'); self.line.config(text='')
+        self.status.config(text=('Chọn màu ở dưới bàn rồi bấm Bắt đầu để giải Puzzle.'
+                                 if self.puzzle_active else 'Đã chuyển về chế độ theo dõi ván.'))
+        self.draw()
     def reset(self):
         self.stop_tracking(restore=False); self.manual_selection=False
         self.running=False; self.area=None; self.templates={}; self.board=chess.Board()
@@ -355,10 +388,35 @@ class App:
         logging.info('Checkmate synchronized: %s',self.board.fen())
         return True
 
+    def accept_puzzle(self,area,image):
+        if not is_green_board(image) or not board_visible(image):return False
+        orientation=self.white.get()
+        placement=self.read_checkmate(image,orientation)
+        board=puzzle_position(placement,orientation) if placement is not None else None
+        if board is None:return False
+        self.mode='checkmate'; self.area=area; self.board=board
+        self.orientation=orientation; self.analyzed=None; self.selected=None
+        self.sync_signature=None; self.sync_count=0
+        self.last_moves={chess.WHITE:'—',chess.BLACK:'—'}
+        self.fen.set(board.fen()); self.draw(); self.update_history()
+        logging.info('Puzzle synchronized: %s',board.fen())
+        return True
+
     def apply_checkmate(self,placement,image):
         """Use legal moves when possible; otherwise resync after an obstruction."""
         current=self.board
         if placement.board_fen()==current.board_fen():return
+        if getattr(self,'puzzle_active',False):
+            # A wrong answer can make the puzzle return to an earlier position.
+            previous=current.copy()
+            while previous.move_stack:
+                previous.pop()
+                if previous.board_fen()==placement.board_fen():
+                    self.board=previous
+                    self.last_moves={chess.WHITE:'—',chess.BLACK:'—'}
+                    self.analyzed=None; self.fen.set(previous.fen())
+                    self.draw(); self.update_history()
+                    return
         path=None; recovered=None
         for first in current.legal_moves:
             child=current.copy(); child.push(first)
@@ -374,6 +432,13 @@ class App:
             for move in path:
                 self.last_moves[b.turn]=describe_move(b,move,self.orientation); b.push(move)
             self.board=recovered
+        elif getattr(self,'puzzle_active',False):
+            # A new puzzle need not be reachable by legal moves from the old one.
+            board=puzzle_position(placement,self.white.get())
+            if board is None:return
+            self.board=board
+            self.last_moves={chess.WHITE:'—',chess.BLACK:'—'}
+            logging.info('New puzzle synchronized: %s',board.fen())
         else:
             turn=infer_turn(placement,image,self.orientation)
             if turn is None:return
@@ -725,7 +790,7 @@ class App:
         bounds=self.screen_bounds or {'left':0,'top':0,'width':self.root.winfo_screenwidth(),'height':self.root.winfo_screenheight()}
         l,t=bounds['left'],bounds['top']; r,b=l+bounds['width'],t+bounds['height']
         a=self.area; ax,ay,aw,ah=a['left'],a['top'],a['width'],a['height']
-        ww,hh=330,250
+        ww,hh=330,330 if self.puzzle_active else 250
         points=[(ax+aw+8,ay),(ax-ww-8,ay),(ax,ay+ah+8),(ax,ay-hh-8),(l+8,t+30),(r-ww-8,t+30)]
         def fit(p):return max(l,min(p[0],r-ww)),max(t,min(p[1],b-hh))
         def overlap(p):return max(0,min(p[0]+ww,ax+aw)-max(p[0],ax))*max(0,min(p[1]+hh,ay+ah)-max(p[1],ay))
@@ -919,7 +984,8 @@ class App:
             self.set_scan_problem('board_unreadable')
             return
         if self.refresh_metadata_pending:
-            self.sync_highlighted_move(candidate['image'])
+            if not getattr(self,'puzzle_active',False):
+                self.sync_highlighted_move(candidate['image'])
             self.refresh_metadata_pending=False
             self.fen.set(self.board.fen()); self.update_history()
             self.analyzed=None; self.draw()
@@ -952,8 +1018,11 @@ class App:
                 continue
             strip=sb
             green=is_green_board(image)
-            accepted=self.accept_checkmate(area,image) if green else (
-                self.accept_move_row(area,image,row,strip) or self.calibrate(area,image) or self.restore_position(area,image))
+            if self.puzzle_active:
+                accepted=self.accept_puzzle(area,image)
+            else:
+                accepted=self.accept_checkmate(area,image) if green else (
+                    self.accept_move_row(area,image,row,strip) or self.calibrate(area,image) or self.restore_position(area,image))
             if not accepted:
                 logging.warning('Board found but synchronization rejected (green=%s)',green)
                 if frames:frames.close()
@@ -980,13 +1049,16 @@ class App:
         request_id=self.analysis_id
         self.move.config(text='Đang phân tích…'); self.line.config(text='')
         own_color=self.white.get(); engine=self.engine; orientation=self.orientation
+        puzzle=getattr(self,'puzzle_active',False)
         def work():
             try:
-                info=engine.analyse(b,chess.engine.Limit(time=2.0)); pv=info.get('pv',[])
+                info=engine.analyse(b,chess.engine.Limit(time=4.0 if puzzle else 2.0)); pv=info.get('pv',[])
                 score=info.get('score'); detail=''
                 if score:
                     pov=score.pov(own_color); mate=pov.mate()
                     detail=(f'Chiếu hết sau {mate} nước' if mate and mate>0 else f'Nguy cơ bị chiếu hết sau {abs(mate)} nước' if mate and mate<0 else f'Đánh giá cho bạn {pov.score()/100:+.2f}') if mate!=0 else 'Thế chiếu hết'
+                if puzzle and pv:
+                    detail='\n'.join(filter(None,(detail,puzzle_line(b,pv))))
                 self.events.put((b.fen(), describe_move(b,pv[0],orientation) if pv else 'Kết thúc', detail,
                                  pv[0] if pv else None,request_id))
             except Exception as e:self.events.put((b.fen(),'Lỗi',str(e),None,request_id))

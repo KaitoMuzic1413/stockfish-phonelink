@@ -17,6 +17,14 @@ Cũng có thể mở `Start.cmd` trực tiếp sau khi chạy Setup.
 
 Nhận diện hình ảnh có thể sai khi bàn bị che hoặc bộ quân thay đổi. Quyền nhập thành và bắt tốt qua đường có thể chưa xác định được khi đồng bộ giữa ván. Kiểm tra thế cờ trước khi sử dụng. Chỉ dùng engine khi luật chơi cho phép.
 
+### Giải Puzzle
+
+1. Bật **Chế độ Puzzle** và chọn màu quân ở dưới bàn Phone Link.
+2. Mở bài tập trên Phone Link rồi bấm **Bắt đầu**. Ứng dụng coi bên dưới là bên đi trước khi mở bài mới.
+3. Stockfish hiển thị nước gợi ý và một vài nước tiếp diễn. Khi bạn đi hoặc bài chuyển sang thế mới, ứng dụng tiếp tục quét và phân tích.
+
+Chế độ Puzzle hiện hỗ trợ bàn xanh của Checkmate! với bộ quân mẫu đi kèm. Quyền nhập thành và bắt tốt qua đường của thế đầu bài chưa được suy ra từ ảnh.
+
 ## Thành phần
 
 Môi trường Python và Stockfish được cài cục bộ, không lưu trong Git. `bootstrap.py` tải bản Windows universal từ kho chính thức [Stockfish](https://github.com/official-stockfish/Stockfish) khi cần. Giấy phép của binary nằm trong `engine/stockfish/Copying.txt`.
