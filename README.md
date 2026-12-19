@@ -1,13 +1,13 @@
 # Stockfish + Phone Link
 
-Ứng dụng Windows theo dõi bàn cờ Checkmate! trong Phone Link và hiển thị gợi ý Stockfish trên cùng một cửa sổ.
+Ứng dụng Windows theo dõi bàn cờ Checkmate! trong Phone Link và mở một bảng gợi ý Stockfish nhỏ khi bắt đầu.
 
 ## Chạy trong VS Code
 
 1. Mở thư mục dự án trong VS Code.
 2. Cài Python 3.13 trên Windows nếu chưa có. Chạy `Setup.cmd` một lần để tạo môi trường Python và tải Stockfish từ bản phát hành chính thức nếu chưa có.
 3. Mở **terminal mới** trong VS Code và nhập `stockfish`. Thiết lập trong `.vscode/settings.json` thêm thư mục `bin` vào PATH của terminal dự án.
-4. Mở Phone screen trong Phone Link, giữ cửa sổ không thu nhỏ rồi bấm **Bắt đầu / Dừng theo dõi**.
+4. Mở Phone screen trong Phone Link, giữ cửa sổ không thu nhỏ rồi bấm **Bắt đầu**. Khi đang theo dõi, nút **Dừng** được bật và nút **Bắt đầu** bị khóa.
 
 Cũng có thể mở `Start.cmd` trực tiếp sau khi chạy Setup.
 

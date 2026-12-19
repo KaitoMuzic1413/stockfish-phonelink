@@ -125,8 +125,10 @@ class App:
         label('Theo dõi Phone Link','Section.TLabel')
         label('Mở bàn trong Phone Link rồi bấm bắt đầu để tự tìm.','Muted.TLabel').pack_configure(pady=(3,6))
         ttk.Button(f,text='Chọn vùng bàn cờ',command=self.select).pack(fill='x',pady=3)
-        self.start_button=ttk.Button(f,text='Bắt đầu / Dừng theo dõi',style='Accent.TButton',command=self.toggle)
+        self.start_button=ttk.Button(f,text='Bắt đầu',style='Accent.TButton',command=self.begin_tracking)
         self.start_button.pack(fill='x',pady=3)
+        self.stop_button=ttk.Button(f,text='Dừng',command=self.stop_tracking,state='disabled')
+        self.stop_button.pack(fill='x',pady=3)
         ttk.Button(f,text='Refresh thế cờ',command=self.refresh_position).pack(fill='x',pady=3)
         ttk.Button(f,text='Reset bàn cờ',command=self.reset).pack(fill='x',pady=3)
         ttk.Separator(f).pack(fill='x',pady=9)
@@ -149,7 +151,6 @@ class App:
         self.root.state('normal' if self.root.state()=='zoomed' else 'zoomed')
     def draw(self):
         self.draw_on(self.canvas,primary=True)
-        if self.viewer:self.draw_on(self.viewer_canvas)
     def draw_on(self,canvas,primary=False):
         canvas.delete('all')
         width,height=canvas.winfo_width(),canvas.winfo_height()
@@ -262,7 +263,10 @@ class App:
         if not board_visible(image):return None
         board,margins,scores=self.checkmate_reader().read(image,orientation)
         # An uncertain square often means a notification or animation covers it.
-        if min(margins.values())<.08 or max(min(v.values()) for v in scores.values())>.22:return None
+        margin=min(margins.values()); loss=max(min(v.values()) for v in scores.values())
+        if margin<.06 or loss>.32:
+            logging.debug('Checkmate rejected: margin=%.3f loss=%.3f',margin,loss)
+            return None
         return board
 
     def accept_checkmate(self,area,image):
@@ -415,7 +419,8 @@ class App:
         logging.info('Starting board search')
         self.status.config(text='Đang tìm bàn trong Phone Link…')
         self.root.deiconify()
-        self.start_button.config(text='Đang tìm bàn…',state='disabled')
+        self.update_tracking_buttons()
+        self.start_button.config(text='Đang tìm bàn…')
         def capture_and_find():
             def work():
                 try:
@@ -547,8 +552,12 @@ class App:
                      if (board.piece_at(s).symbol() if board.piece_at(s) else '.')==symbol]
             if matches:result[sq]=min(matches,key=lambda item:item[1][1]!=parity)[1]
         return result
-    def toggle(self):
-        if self.running:self.stop_tracking(); return
+    def update_tracking_buttons(self):
+        self.start_button.config(text='Bắt đầu',state='disabled' if self.running or self.detecting else 'normal')
+        self.stop_button.config(state='normal' if self.running else 'disabled')
+
+    def begin_tracking(self):
+        if self.running or self.detecting:return
         if not self.manual_selection:self.auto_find(); return
         if not self.area or (self.mode!='moves' and not self.templates):self.auto_find(); return
         if not self.engine: self.choose()
@@ -556,16 +565,19 @@ class App:
         self.start_tracking()
     def start_tracking(self):
         self.tracking_id+=1; self.running=True; self.last_candidate=None
+        self.update_tracking_buttons()
         self.read_failures=0; self.last_ocr=0
         self.sync_signature=None; self.sync_count=0; self.tracking_paused=False
         self.last_relocate=0
         logging.info('Tracking started in %s mode',self.mode)
-        self.status.config(text='Đang theo dõi cả hai bên…'); self.root.withdraw()
-        self.open_viewer()
+        self.status.config(text='Đang theo dõi cả hai bên…')
+        self.root.deiconify(); self.place_main_beside_phone(); self.show_hud()
         token=self.tracking_id; self.root.after(200,lambda:self.tick(token))
     def stop_tracking(self,restore=True):
         self.running=False; self.tracking_id+=1; self.last_candidate=None; self.hide_hud()
         self.refreshing=False
+        self.detecting=False
+        self.update_tracking_buttons()
         self.tracking_paused=False
         self.suggested_move=None; self.suggestion_fen=None
         self.analysis_id=getattr(self,'analysis_id',0)+1
@@ -622,55 +634,47 @@ class App:
                 if error:logging.warning('Refresh failed: %s',error)
             self.draw()
             self.root.after(250,lambda token=token:self.tick(token))
-    def show_hud(self):
-        w=self.viewer; self.hud=w
-        box=tk.Frame(self.viewer_panel,bg=self.panel,padx=14,pady=14)
-        box.pack(fill='both',expand=True)
-        tk.Label(box,text='Stockfish',bg=self.panel,fg=self.muted,font=('Segoe UI',11)).pack(anchor='w')
-        self.hud_move=tk.Label(box,text='Đang theo dõi…',bg=self.panel,fg=self.accent,
-                               font=('Segoe UI',17,'bold'),wraplength=250,justify='left')
-        self.hud_move.pack(anchor='w',pady=(8,4))
-        self.hud_line=tk.Label(box,text='',bg=self.panel,fg=self.text,wraplength=250,justify='left')
-        self.hud_line.pack(anchor='w')
-        self.hud_last=tk.Label(box,text='',bg=self.panel,fg=self.muted,wraplength=250,justify='left')
-        self.hud_last.pack(anchor='w',pady=(12,12))
-        tk.Label(box,text='■ Ô đích',bg=self.panel,fg='#f5bb32').pack(anchor='w')
-        tk.Label(box,text='■ Ô xuất phát',bg=self.panel,fg='#48bfe3').pack(anchor='w')
-        tk.Button(box,text='Refresh thế cờ',command=self.refresh_position).pack(fill='x',pady=(18,5))
-        tk.Button(box,text='Dừng / Mở bảng',command=self.stop_tracking).pack(fill='x')
-
-    def hide_hud(self):
-        self.hud=None
-        self.close_viewer()
-
-    def open_viewer(self):
-        if self.viewer:self.viewer.lift(); return
+    def place_main_beside_phone(self):
         bounds=self.screen_bounds or {'left':0,'top':0,'width':self.root.winfo_screenwidth(),'height':self.root.winfo_screenheight()}
         l,t=bounds['left'],bounds['top']; r,b=l+bounds['width'],t+bounds['height']
-        ax,ay,aw,ah=self.area['left'],self.area['top'],self.area['width'],self.area['height']
-        spaces=[(l,t,ax-l-10,b-t),(ax+aw+10,t,r-ax-aw-10,b-t),
-                (l,t,r-l,ay-t-10),(l,ay+ah+10,r-l,b-ay-ah-10)]
-        x,y,sw,sh=max(spaces,key=lambda s:min(s[2]/850,s[3]/570))
-        if sw<520 or sh<380:
-            x,y=l+20,t+20; sw,sh=r-l-40,b-t-40
-        width=max(480,min(920,sw)); height=max(360,min(650,sh))
-        w=tk.Toplevel(self.root); self.viewer=w
-        w.title('Stockfish • Bàn theo dõi'); w.configure(bg=self.bg)
-        w.geometry(f'{width}x{height}{x:+d}{y:+d}'); w.minsize(480,360)
-        w.attributes('-topmost',True)
-        body=tk.Frame(w,bg=self.bg); body.pack(fill='both',expand=True,padx=8,pady=8)
-        self.viewer_panel=tk.Frame(body,bg=self.panel,width=260)
-        self.viewer_panel.pack(side='right',fill='y')
-        self.viewer_canvas=tk.Canvas(body,bg=self.bg,highlightthickness=0)
-        self.viewer_canvas.pack(side='left',fill='both',expand=True)
-        self.viewer_canvas.bind('<Configure>',lambda e:self.draw_on(self.viewer_canvas))
-        self.show_hud()
-        w.protocol('WM_DELETE_WINDOW',self.stop_tracking)
-        w.deiconify(); w.lift()
+        a=self.area; ax,ay,aw,ah=a['left'],a['top'],a['width'],a['height']
+        spaces=[(l+8,t+30,ax-l-16,b-t-48),(ax+aw+8,t+30,r-ax-aw-16,b-t-48),
+                (l+8,t+30,r-l-16,ay-t-40),(l+8,ay+ah+8,r-l-16,b-ay-ah-16)]
+        x,y,sw,sh=max(spaces,key=lambda p:min(p[2]/900,p[3]/620))
+        width=max(720,min(1000,sw)); height=max(500,min(700,sh))
+        self.root.state('normal')
+        self.root.geometry(f'{width}x{height}{x:+d}{y:+d}')
 
-    def close_viewer(self):
-        if self.viewer:
-            self.viewer.destroy(); self.viewer=None
+    def show_hud(self):
+        if self.hud:return
+        w=tk.Toplevel(self.root); self.hud=w
+        w.title('Stockfish'); w.attributes('-topmost',True); w.configure(bg=self.panel)
+        box=tk.Frame(w,bg=self.panel,padx=12,pady=10); box.pack(fill='both',expand=True)
+        tk.Label(box,text='Stockfish',bg=self.panel,fg=self.muted,font=('Segoe UI',10)).pack(anchor='w')
+        self.hud_move=tk.Label(box,text='Đang theo dõi…',bg=self.panel,fg=self.accent,
+                               font=('Segoe UI',16,'bold'),wraplength=300,justify='left')
+        self.hud_move.pack(anchor='w',pady=(5,2))
+        self.hud_line=tk.Label(box,text='',bg=self.panel,fg=self.text,wraplength=300,justify='left')
+        self.hud_line.pack(anchor='w')
+        self.hud_last=tk.Label(box,text='',bg=self.panel,fg=self.muted,wraplength=300,justify='left')
+        self.hud_last.pack(anchor='w',pady=(4,6))
+        buttons=tk.Frame(box,bg=self.panel); buttons.pack(anchor='w')
+        tk.Button(buttons,text='Refresh',command=self.refresh_position).pack(side='left',padx=(0,5))
+        tk.Button(buttons,text='Dừng',command=self.stop_tracking).pack(side='left')
+        w.protocol('WM_DELETE_WINDOW',self.stop_tracking)
+        bounds=self.screen_bounds or {'left':0,'top':0,'width':self.root.winfo_screenwidth(),'height':self.root.winfo_screenheight()}
+        l,t=bounds['left'],bounds['top']; r,b=l+bounds['width'],t+bounds['height']
+        a=self.area; ax,ay,aw,ah=a['left'],a['top'],a['width'],a['height']
+        ww,hh=330,180
+        points=[(ax+aw+8,ay),(ax-ww-8,ay),(ax,ay+ah+8),(ax,ay-hh-8),(l+8,t+30),(r-ww-8,t+30)]
+        def fit(p):return max(l,min(p[0],r-ww)),max(t,min(p[1],b-hh))
+        def overlap(p):return max(0,min(p[0]+ww,ax+aw)-max(p[0],ax))*max(0,min(p[1]+hh,ay+ah)-max(p[1],ay))
+        x,y=min(map(fit,points),key=overlap)
+        w.geometry(f'{ww}x{hh}{x:+d}{y:+d}')
+
+    def hide_hud(self):
+        if self.hud:
+            self.hud.destroy(); self.hud=None
 
     def square_scores(self,image,templates,orientation):
         f=self.features(image,orientation); initial=chess.Board()
@@ -815,11 +819,11 @@ class App:
         while True:
             try:token,area,image,mon,error,row,sb,frames=self.auto_events.get_nowait()
             except queue.Empty:break
-            self.detecting=False
-            self.start_button.config(text='Bắt đầu / Dừng theo dõi',state='normal')
             if token!=self.tracking_id:
                 if frames:frames.close()
                 continue
+            self.detecting=False
+            self.update_tracking_buttons()
             self.screen_bounds=mon
             if error:
                 self.root.deiconify(); self.status.config(text='Lỗi tìm bàn: '+error); continue
