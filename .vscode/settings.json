@@ -2,5 +2,6 @@
   "terminal.integrated.env.windows": {
     "Path": "${workspaceFolder}\\bin;${env:Path}"
   },
-  "python.defaultInterpreterPath": "${workspaceFolder}\\.venv\\Scripts\\python.exe"
+  "python.defaultInterpreterPath": "${workspaceFolder}\\.venv\\Scripts\\python.exe",
+  "python.terminal.activateEnvironment": false
 }
