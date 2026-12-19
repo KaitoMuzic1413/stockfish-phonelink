@@ -123,10 +123,12 @@ class App:
         self.piece_reader=None; self.sync_signature=None; self.sync_count=0
         self.suggested_move=None; self.suggestion_fen=None
         self.analysis_id=0
+        self.analysis_cancel=None; self.active_analysis=None
         self.refresh_events=queue.Queue(); self.refreshing=False
         self.refresh_metadata_pending=False; self.start_after_scan=True
         self.scan_inflight=None; self.next_scan_at=0; self.refresh_started=0
         self.last_relocate=0
+        self.last_phone_check=0; self.hud_text={}
         self.template_fen=chess.STARTING_FEN
         header=ttk.Frame(root,style='App.TFrame',padding=(20,12)); header.pack(fill='x')
         ttk.Label(header,text='Stockfish',style='Title.TLabel').pack(side='left')
@@ -340,13 +342,22 @@ class App:
         return self.piece_reader
 
     def read_checkmate(self,image,orientation):
-        if not board_visible(image):return None
+        # Phone Link often delivers identical frames between moves.
+        key=(image.mode,image.size,orientation,image.tobytes())
+        cached=getattr(self,'_checkmate_cache',None)
+        if cached is not None and cached[0]==key:
+            return cached[1].copy(stack=False) if cached[1] is not None else None
+        if not board_visible(image):
+            self._checkmate_cache=(key,None)
+            return None
         board,margins,scores=self.checkmate_reader().read(image,orientation)
         # An uncertain square often means a notification or animation covers it.
         margin=min(margins.values()); loss=max(min(v.values()) for v in scores.values())
         if margin<.06 or loss>.32:
             logging.debug('Checkmate rejected: margin=%.3f loss=%.3f',margin,loss)
+            self._checkmate_cache=(key,None)
             return None
+        self._checkmate_cache=(key,board.copy(stack=False))
         return board
 
     def accept_checkmate(self,area,image):
@@ -414,19 +425,31 @@ class App:
                 if previous.board_fen()==placement.board_fen():
                     self.board=previous
                     self.last_moves={chess.WHITE:'—',chess.BLACK:'—'}
-                    self.analyzed=None; self.fen.set(previous.fen())
+                    self.position_analysis_changed(); self.fen.set(previous.fen())
                     self.draw(); self.update_history()
                     return
-        path=None; recovered=None
-        for first in current.legal_moves:
-            child=current.copy(); child.push(first)
-            if child.board_fen()==placement.board_fen():
-                path=[first]; recovered=child; break
-            for second in child.legal_moves:
-                grand=child.copy(); grand.push(second)
-                if grand.board_fen()==placement.board_fen():
-                    path=[first,second]; recovered=grand; break
-            if recovered:break
+        path=None; recovered=None; target=placement.board_fen()
+        first_moves=list(current.legal_moves)
+        probe=current.copy(stack=False)
+        # Most scans contain one move. Check those before searching two plies.
+        for first in first_moves:
+            probe.push(first)
+            if probe.board_fen()==target:
+                path=[first]; probe.pop()
+                recovered=current.copy(); recovered.push(first); break
+            probe.pop()
+        if recovered is None:
+            for first in first_moves:
+                probe.push(first)
+                for second in list(probe.legal_moves):
+                    probe.push(second)
+                    if probe.board_fen()==target:
+                        path=[first,second]
+                        recovered=current.copy(); recovered.push(first); recovered.push(second)
+                        probe.pop(); break
+                    probe.pop()
+                probe.pop()
+                if recovered:break
         if recovered:
             b=current.copy()
             for move in path:
@@ -447,7 +470,7 @@ class App:
             self.board=placement
             self.last_moves={chess.WHITE:'—',chess.BLACK:'—'}
             logging.info('Checkmate resynchronized after interruption')
-        self.analyzed=None
+        self.position_analysis_changed()
         self.fen.set(self.board.fen()); self.draw(); self.update_history()
         logging.info('Checkmate updated: %s',self.board.fen())
     def save_session(self):
@@ -698,7 +721,8 @@ class App:
         self.update_tracking_buttons()
         self.tracking_paused=False
         self.suggested_move=None; self.suggestion_fen=None
-        self.analysis_id=getattr(self,'analysis_id',0)+1
+        self.cancel_analysis()
+        self.pending=False
         if self.phone_frames:self.phone_frames.close(); self.phone_frames=None
         if restore:
             self.root.deiconify(); self.status.config(text='Đã dừng theo dõi')
@@ -712,7 +736,7 @@ class App:
         self.refreshing=True; self.tracking_paused=True
         self.refresh_started=time.monotonic()
         self.refresh_metadata_pending=True
-        self.analysis_id+=1
+        self.cancel_analysis()
         self.suggested_move=None; self.suggestion_fen=None; self.analyzed=None
         self.draw()
         self.tracking_id+=1; token=self.tracking_id
@@ -769,6 +793,7 @@ class App:
 
     def show_hud(self):
         if self.hud:return
+        self.hud_text={}
         w=tk.Toplevel(self.root); self.hud=w
         w.title('Stockfish'); w.attributes('-topmost',True); w.configure(bg=self.panel)
         box=tk.Frame(w,bg=self.panel,padx=12,pady=10); box.pack(fill='both',expand=True)
@@ -856,10 +881,13 @@ class App:
         def work():
             try:
                 if mode=='checkmate':
-                    target=phone_window()
-                    if not target:raise RuntimeError('phone_missing')
-                    if frames and getattr(frames,'hwnd',target['hwnd'])!=target['hwnd']:
-                        raise RuntimeError('Cửa sổ Phone Link đã thay đổi.')
+                    target=None
+                    if frames is None or time.monotonic()-getattr(self,'last_phone_check',0)>1:
+                        target=phone_window()
+                        self.last_phone_check=time.monotonic()
+                        if not target:raise RuntimeError('phone_missing')
+                        if frames and getattr(frames,'hwnd',target['hwnd'])!=target['hwnd']:
+                            raise RuntimeError('Cửa sổ Phone Link đã thay đổi.')
                     if frames is None:
                         fresh=WindowFrames(target)
                         try:
@@ -1039,6 +1067,22 @@ class App:
             if not self.engine:self.choose()
             if self.engine:self.start_tracking()
             elif frames:frames.close(); self.phone_frames=None
+    def cancel_analysis(self):
+        """Invalidate old results and stop an obsolete engine search."""
+        self.analysis_id=getattr(self,'analysis_id',0)+1
+        cancel=getattr(self,'analysis_cancel',None)
+        if cancel:cancel.set()
+        active=getattr(self,'active_analysis',None)
+        if active:
+            try:active.stop()
+            except Exception:logging.debug('Engine search already stopped',exc_info=True)
+
+    def position_analysis_changed(self):
+        self.cancel_analysis(); self.analyzed=None
+        self.suggested_move=None; self.suggestion_fen=None
+        if hasattr(self,'move'):self.move.config(text='Đang cập nhật…')
+        if hasattr(self,'line'):self.line.config(text='')
+
     def analyze(self,b):
         if b.turn != self.white.get():
             self.pending=False; self.move.config(text='Chờ đối thủ'); self.line.config(text=''); return
@@ -1050,9 +1094,16 @@ class App:
         self.move.config(text='Đang phân tích…'); self.line.config(text='')
         own_color=self.white.get(); engine=self.engine; orientation=self.orientation
         puzzle=getattr(self,'puzzle_active',False)
+        cancel=threading.Event(); self.analysis_cancel=cancel
         def work():
+            search=None
             try:
-                info=engine.analyse(b,chess.engine.Limit(time=4.0 if puzzle else 2.0)); pv=info.get('pv',[])
+                if cancel.is_set():raise InterruptedError('Đã đổi thế cờ')
+                search=engine.analysis(b,chess.engine.Limit(time=4.0 if puzzle else 2.0))
+                self.active_analysis=search
+                if cancel.is_set():search.stop()
+                search.wait()
+                info=search.info; pv=info.get('pv',[])
                 score=info.get('score'); detail=''
                 if score:
                     pov=score.pov(own_color); mate=pov.mate()
@@ -1062,7 +1113,14 @@ class App:
                 self.events.put((b.fen(), describe_move(b,pv[0],orientation) if pv else 'Kết thúc', detail,
                                  pv[0] if pv else None,request_id))
             except Exception as e:self.events.put((b.fen(),'Lỗi',str(e),None,request_id))
+            finally:
+                if getattr(self,'active_analysis',None) is search:self.active_analysis=None
         threading.Thread(target=work,daemon=True).start()
+
+    def set_hud_text(self,name,value):
+        if self.hud_text.get(name)!=value:
+            getattr(self,name).config(text=value)
+            self.hud_text[name]=value
     def poll(self):
         # Schedule first so a failed UI callback cannot permanently stop polling.
         self.root.after(150,self.poll)
@@ -1080,11 +1138,11 @@ class App:
         except queue.Empty:pass
         if self.hud:
             paused=getattr(self,'tracking_paused',False)
-            self.hud_problem.config(text=getattr(self,'scan_problem_message',''))
-            self.hud_move.config(text='Đang refresh…' if self.refreshing else
-                                 'Tạm dừng · Chờ bàn cờ' if paused else self.move.cget('text'))
-            self.hud_line.config(text='Giữ thế cờ cuối cùng' if paused else self.line.cget('text'))
-            self.hud_last.config(text='Vừa đi  '+(self.last_moves[chess.WHITE] if self.board.turn==chess.BLACK else self.last_moves[chess.BLACK]))
+            self.set_hud_text('hud_problem',getattr(self,'scan_problem_message',''))
+            self.set_hud_text('hud_move','Đang refresh…' if self.refreshing else
+                              'Tạm dừng · Chờ bàn cờ' if paused else self.move.cget('text'))
+            self.set_hud_text('hud_line','Giữ thế cờ cuối cùng' if paused else self.line.cget('text'))
+            self.set_hud_text('hud_last','Vừa đi  '+(self.last_moves[chess.WHITE] if self.board.turn==chess.BLACK else self.last_moves[chess.BLACK]))
     def manual(self):
         try:
             b=chess.Board(self.fen.get());

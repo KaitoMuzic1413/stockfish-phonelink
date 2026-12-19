@@ -1,5 +1,7 @@
 """Recognize Checkmate's green chessboard from labelled reference images."""
 from pathlib import Path
+from collections import OrderedDict
+from threading import Lock
 import numpy as np
 from PIL import Image
 import chess
@@ -23,13 +25,18 @@ def tile_features(tile):
     return np.stack((alpha, alpha * (gray - 110) / 110))
 
 
-def board_tiles(image):
+def board_crops(image):
     w, h = image.size
     for row in range(8):
         for col in range(8):
             box = (round(col*w/8), round(row*h/8),
                    round((col+1)*w/8), round((row+1)*h/8))
-            yield row, col, tile_features(image.crop(box))
+            yield row, col, image.crop(box)
+
+
+def board_tiles(image):
+    for row,col,tile in board_crops(image):
+        yield row,col,tile_features(tile)
 
 
 class PieceRecognizer:
@@ -50,17 +57,29 @@ class PieceRecognizer:
         self.samples = np.asarray(samples)
         self.groups = {label: np.flatnonzero(np.asarray(labels) == label)
                        for label in set(labels)}
+        self.tile_cache=OrderedDict()
+        self.cache_lock=Lock()
 
     def scores(self, image, white_bottom=True):
         result = {}
-        for row, col, sample in board_tiles(image):
-            # Compare each square independently of the move history.
-            diff = np.abs(self.samples - sample)
-            distances = (diff[:, 0].mean(axis=(1, 2))
-                         + diff[:, 1].mean(axis=(1, 2)))
+        for row, col, tile in board_crops(image.convert('RGB')):
+            # Reuse exact pixel matches across frames. Keep the cache bounded.
+            key=(tile.size,tile.tobytes())
+            with self.cache_lock:
+                scores=self.tile_cache.get(key)
+                if scores is not None:self.tile_cache.move_to_end(key)
+            if scores is None:
+                sample=tile_features(tile)
+                diff=np.abs(self.samples-sample)
+                distances=diff[:,0].mean(axis=(1,2))+diff[:,1].mean(axis=(1,2))
+                scores={label:float(distances[indexes].min())
+                        for label,indexes in self.groups.items()}
+                with self.cache_lock:
+                    self.tile_cache[key]=scores
+                    self.tile_cache.move_to_end(key)
+                    while len(self.tile_cache)>256:self.tile_cache.popitem(last=False)
             sq = chess.square(col, 7-row) if white_bottom else chess.square(7-col, row)
-            result[sq] = {label: float(distances[indexes].min())
-                          for label, indexes in self.groups.items()}
+            result[sq]=scores.copy()
         return result
 
     def read(self, image, white_bottom=True):
