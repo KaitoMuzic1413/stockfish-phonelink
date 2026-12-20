@@ -5,7 +5,15 @@ if os.name == 'nt':
     except Exception: pass
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'vendor'))
+
+def app_root():
+    if getattr(sys, 'frozen', False):
+        return os.path.dirname(sys.executable)
+    return os.path.dirname(os.path.abspath(__file__))
+
+ROOT = app_root()
+BUNDLE_ROOT = getattr(sys, '_MEIPASS', ROOT)
+sys.path.insert(0, os.path.join(ROOT, 'vendor'))
 import chess, chess.engine, mss
 import numpy as np
 from PIL import Image, ImageTk, ImageStat, ImageChops
@@ -14,8 +22,6 @@ from move_reader import strip_box, read_row, infer_bottom, extend_history
 from phone_capture import phone_window, WindowFrames
 from piece_recognizer import (PieceRecognizer, is_green_board, board_visible, infer_turn,
                               last_move_from_highlights, legal_position_from_scores)
-
-ROOT = os.path.dirname(os.path.abspath(__file__))
 SCAN_MESSAGES = {
     'phone_missing': 'Không thấy Phone Link. Mở Phone screen rồi thử lại.',
     'board_missing': 'Không thấy bàn cờ trên Phone Link. Đang chờ bàn hiện lại.',
@@ -87,7 +93,12 @@ class App:
             self.status.config(text='Đang theo dõi cả hai bên…')
 
     def __init__(self, root, initial_fen=None, own_black=False):
-        self.root=root; root.title('Stockfish • Phone Link'); root.geometry('1000x680+40+60')
+        self.root=root; root.title('Stockfish • Phone Link')
+        root.update_idletasks()
+        width,height=1000,680
+        screen_w=root.winfo_screenwidth(); screen_h=root.winfo_screenheight()
+        x=max(0,(screen_w-width)//2); y=max(0,(screen_h-height)//2)
+        root.geometry(f'{width}x{height}+{x}+{y}')
         def report_error(kind,value,trace):
             logging.error('Interface callback failed',exc_info=(kind,value,trace))
             root.deiconify()
@@ -160,8 +171,8 @@ class App:
         label('Quân của tôi','Section.TLabel')
         colors=ttk.Frame(f,style='Panel.TFrame'); colors.pack(anchor='w',pady=(6,12))
         ttk.Radiobutton(colors,text='Trắng',style='Panel.TRadiobutton',variable=self.white,value=1,command=self.change_side).pack(side='left',padx=(0,12))
-        ttk.Radiobutton(colors,text='Đen',style='Panel.TRadiobutton',variable=self.white,value=0,command=self.change_side).pack(side='left')
-        ttk.Checkbutton(f,text='Tự nhận màu quân ở dưới',variable=self.auto_color).pack(anchor='w',pady=(0,6))
+        ttk.Radiobutton(colors,text='Đen',style='Panel.TRadiobutton',variable=self.white,value=0,command=self.change_side).pack(side='left',padx=(0,12))
+        ttk.Checkbutton(colors,text='Auto',variable=self.auto_color).pack(side='left')
         ttk.Separator(f).pack(fill='x',pady=6)
         label('Nước gợi ý','Section.TLabel')
         self.move=label('—','Move.TLabel'); self.line=label('','Muted.TLabel')
@@ -188,13 +199,23 @@ class App:
         ttk.Button(f,text='Chọn Stockfish.exe',command=self.choose).pack(fill='x',pady=3)
         label('Bấm hai ô trên bàn để sửa nước đi. Dùng khi luật chơi cho phép.','Muted.TLabel').pack_configure(pady=(6,0))
         self.draw()
-        self.path=os.path.join(ROOT,'engine','stockfish','stockfish-windows-x86-64-universal.exe')
+        candidates=[
+            os.path.join(ROOT,'engine','stockfish','stockfish-windows-x86-64-universal.exe'),
+            os.path.join(ROOT,'stockfish','stockfish-windows-x86-64-universal.exe'),
+            os.path.join(BUNDLE_ROOT,'engine','stockfish','stockfish-windows-x86-64-universal.exe'),
+        ]
+        self.path=next((p for p in candidates if os.path.exists(p)),candidates[0])
         if os.path.exists(self.path): self.load(self.path)
         root.after(150,self.poll); root.protocol('WM_DELETE_WINDOW',self.close)
-        def maximize():
-            try: root.state('zoomed')
-            except tk.TclError: pass
-        root.after(150,maximize)
+        def center_window():
+            try:
+                root.update_idletasks()
+                w,h=1000,680
+                sw,sh=root.winfo_screenwidth(),root.winfo_screenheight()
+                root.geometry(f'{w}x{h}+{max(0,(sw-w)//2)}+{max(0,(sh-h)//2)}')
+            except Exception: pass
+        root.after(120,center_window)
+        self.update_tracking_buttons()
         if initial_fen:
             self.fen.set(initial_fen); root.after(300,self.manual)
     def resize_window(self):
@@ -257,11 +278,17 @@ class App:
                                  if self.puzzle_active else 'Đã chuyển về chế độ theo dõi ván.'))
         self.draw()
     def reset(self):
+        was_maximized=self.root.state()=='zoomed'
+        geometry=self.root.geometry()
         self.stop_tracking(restore=False); self.manual_selection=False
         self.running=False; self.area=None; self.templates={}; self.board=chess.Board()
         self.orientation=self.white.get(); self.selected=None; self.analyzed=None; self.pending=False
         self.last_moves={chess.WHITE:'—',chess.BLACK:'—'}; self.update_history()
-        self.fen.set(self.board.fen()); self.draw(); self.move.config(text='—'); self.line.config(text='')
+        self.fen.set(self.board.fen()); self.draw(); self.move.config(text='—'); self.line.config(text=''); self.update_tracking_buttons()
+        if was_maximized:
+            self.root.state('zoomed')
+        else:
+            self.root.geometry(geometry)
         self.status.config(text='Đã đặt lại bàn trong ứng dụng. Mở ván mới trên điện thoại rồi chọn vùng bàn cờ.')
     def board_click(self,e):
         c,r=(e.x-self.board_left)//self.square_size,(e.y-self.board_top)//self.square_size
@@ -703,8 +730,9 @@ class App:
             if matches:result[sq]=min(matches,key=lambda item:item[1][1]!=parity)[1]
         return result
     def update_tracking_buttons(self):
-        self.start_button.config(text='Bắt đầu',state='disabled' if self.running or self.detecting else 'normal')
-        self.stop_button.config(state='normal' if self.running else 'disabled')
+        busy=self.running or self.detecting
+        self.start_button.config(text='Bắt đầu',state='disabled' if busy else 'normal')
+        self.stop_button.config(state='normal' if busy else 'disabled')
 
     def begin_tracking(self):
         if self.running or self.detecting:return
@@ -812,23 +840,25 @@ class App:
         box=tk.Frame(w,bg=self.panel,padx=12,pady=10); box.pack(fill='both',expand=True)
         tk.Label(box,text='Stockfish',bg=self.panel,fg=self.muted,font=('Segoe UI',10)).pack(anchor='w')
         self.hud_move=tk.Label(box,text='Đang theo dõi…',bg=self.panel,fg=self.accent,
-                               font=('Segoe UI',16,'bold'),wraplength=300,justify='left')
+                               font=('Segoe UI',16,'bold'),wraplength=320,justify='left')
         self.hud_move.pack(anchor='w',pady=(5,2))
-        self.hud_line=tk.Label(box,text='',bg=self.panel,fg=self.text,wraplength=300,justify='left')
+        self.hud_line=tk.Label(box,text='',bg=self.panel,fg=self.text,wraplength=320,justify='left')
         self.hud_line.pack(anchor='w')
-        self.hud_last=tk.Label(box,text='',bg=self.panel,fg=self.muted,wraplength=300,justify='left')
+        self.hud_last=tk.Label(box,text='',bg=self.panel,fg=self.muted,wraplength=320,justify='left')
         self.hud_last.pack(anchor='w',pady=(4,6))
         self.hud_problem=tk.Label(box,text='',bg=self.panel,fg='#ffbe79',
-                                  wraplength=300,justify='left')
+                                  wraplength=320,justify='left')
         self.hud_problem.pack(anchor='w',pady=(0,4))
         buttons=tk.Frame(box,bg=self.panel); buttons.pack(anchor='w')
         tk.Button(buttons,text='Refresh',command=self.refresh_position).pack(side='left',padx=(0,5))
         tk.Button(buttons,text='Dừng',command=self.stop_tracking).pack(side='left')
         w.protocol('WM_DELETE_WINDOW',self.stop_tracking)
+        w.update_idletasks()
+        ww=max(320, w.winfo_reqwidth())
+        hh=max(120, w.winfo_reqheight())
         bounds=self.screen_bounds or {'left':0,'top':0,'width':self.root.winfo_screenwidth(),'height':self.root.winfo_screenheight()}
         l,t=bounds['left'],bounds['top']; r,b=l+bounds['width'],t+bounds['height']
         a=self.area; ax,ay,aw,ah=a['left'],a['top'],a['width'],a['height']
-        ww,hh=330,330 if self.puzzle_active else 250
         points=[(ax+aw+8,ay),(ax-ww-8,ay),(ax,ay+ah+8),(ax,ay-hh-8),(l+8,t+30),(r-ww-8,t+30)]
         def fit(p):return max(l,min(p[0],r-ww)),max(t,min(p[1],b-hh))
         def overlap(p):return max(0,min(p[0]+ww,ax+aw)-max(p[0],ax))*max(0,min(p[1]+hh,ay+ah)-max(p[1],ay))
@@ -1139,6 +1169,17 @@ class App:
         if self.hud_text.get(name)!=value:
             getattr(self,name).config(text=value)
             self.hud_text[name]=value
+    def fit_hud(self):
+        if not self.hud:return
+        self.hud.update_idletasks()
+        ww=max(320, self.hud.winfo_reqwidth())
+        hh=max(120, self.hud.winfo_reqheight())
+        x=self.hud.winfo_x(); y=self.hud.winfo_y()
+        # avoid shrinking/moving before window is placed
+        if ww==1 and hh==1:return
+        cur_w=self.hud.winfo_width(); cur_h=self.hud.winfo_height()
+        if abs(cur_w-ww)<4 and abs(cur_h-hh)<4:return
+        self.hud.geometry(f'{ww}x{hh}+{x}+{y}')
     def poll(self):
         # Schedule first so a failed UI callback cannot permanently stop polling.
         self.root.after(150,self.poll)
@@ -1162,6 +1203,7 @@ class App:
                                else 'Tạm dừng · Kiểm tra bàn') if paused else self.move.cget('text'))
             self.set_hud_text('hud_line','Giữ thế cờ cuối cùng' if paused else self.line.cget('text'))
             self.set_hud_text('hud_last','Vừa đi  '+(self.last_moves[chess.WHITE] if self.board.turn==chess.BLACK else self.last_moves[chess.BLACK]))
+            self.fit_hud()
     def manual(self):
         try:
             b=chess.Board(self.fen.get());

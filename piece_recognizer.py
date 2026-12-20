@@ -2,11 +2,13 @@
 from pathlib import Path
 from collections import OrderedDict
 from threading import Lock
+import sys
 import numpy as np
 from PIL import Image
 import chess
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(app_root() if 'app_root' in globals() else (Path(sys.executable).parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent))
+ASSET_ROOT = Path(getattr(sys, '_MEIPASS', ROOT))
 REFERENCES = (
     ('reference_opening.png', 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R'),
     ('reference_checkmate.png', '6k1/2p1q2p/1p4pB/p2pr3/3P2Q1/3P2PP/5P2/6K1'),
@@ -44,7 +46,7 @@ class PieceRecognizer:
         labels, samples = [], []
         for filename, fen in REFERENCES:
             try:
-                with Image.open(ROOT / filename) as image:
+                with Image.open(ASSET_ROOT / filename) as image:
                     board = chess.Board(fen + ' w - - 0 1')
                     for row, col, sample in board_tiles(image):
                         piece = board.piece_at(chess.square(col, 7-row))
