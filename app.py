@@ -13,7 +13,7 @@ from board_locator import locate_board, inspect_start
 from move_reader import strip_box, read_row, infer_bottom, extend_history
 from phone_capture import phone_window, WindowFrames
 from piece_recognizer import (PieceRecognizer, is_green_board, board_visible, infer_turn,
-                              last_move_from_highlights)
+                              last_move_from_highlights, legal_position_from_scores)
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SCAN_MESSAGES = {
@@ -21,6 +21,7 @@ SCAN_MESSAGES = {
     'board_missing': 'Không thấy bàn cờ trên Phone Link. Đang chờ bàn hiện lại.',
     'board_unreadable': 'Thấy bàn cờ nhưng chưa đọc được thế cờ. Đang thử lại.',
     'capture_error': 'Lỗi đọc hình Phone Link. Đang kết nối lại.',
+    'board_checking': 'Đang xác nhận vị trí bàn cờ…',
 }
 
 def scan_message(problem, detail=None):
@@ -358,6 +359,18 @@ class App:
             self._checkmate_cache=(key,None)
             return None
         self._checkmate_cache=(key,board.copy(stack=False))
+        return board
+
+    def read_tracked_checkmate(self,image,orientation,current):
+        board=self.read_checkmate(image,orientation)
+        if board is not None or not board_visible(image):return board
+        key=(image.mode,image.size,orientation,image.tobytes(),current.fen())
+        cached=getattr(self,'_tracked_cache',None)
+        if cached is not None and cached[0]==key:
+            return cached[1].copy(stack=False) if cached[1] is not None else None
+        scores=self.checkmate_reader().scores(image,orientation)
+        board=legal_position_from_scores(scores,current)
+        self._tracked_cache=(key,board.copy(stack=False) if board is not None else None)
         return board
 
     def accept_checkmate(self,area,image):
@@ -893,7 +906,7 @@ class App:
                         try:
                             full=fresh.frame(); box=locate_board(full)
                             image=full.crop(box) if box else None
-                            placement=self.read_checkmate(image,orientation) if image else None
+                            placement=self.read_tracked_checkmate(image,orientation,board) if image else None
                             if placement is None:
                                 fresh.close()
                                 problem='board_unreadable' if box and board_visible(image) else 'board_missing'
@@ -906,15 +919,16 @@ class App:
                         except Exception:
                             fresh.close(); raise
                     image=grab(area)
-                    placement=self.read_checkmate(image,orientation)
+                    placement=self.read_tracked_checkmate(image,orientation,board)
                     new_area=None
-                    if placement is None and frames and time.monotonic()-self.last_relocate>5:
+                    if placement is None and frames and time.monotonic()-self.last_relocate>2:
                         self.last_relocate=time.monotonic()
                         full=frames.frame(); box=locate_board(full)
                         if box:
                             x,y,x2,y2=box
                             alternative=full.crop(box)
-                            placement=self.read_checkmate(alternative,orientation)
+                            placement=self.read_tracked_checkmate(alternative,orientation,board)
+                            image=alternative
                             if placement is not None:
                                 image=alternative
                                 new_area={'left':frames.origin[0]+x,'top':frames.origin[1]+y,
@@ -990,13 +1004,17 @@ class App:
                 elif self.board.turn!=self.orientation:
                     self.move.config(text='Chờ đối thủ'); self.line.config(text='')
 
+    def board_unavailable(self,problem):
+        was_paused=self.tracking_paused
+        self.tracking_paused=True; self.sync_signature=None; self.sync_count=0
+        now=time.monotonic()
+        if getattr(self,'board_unavailable_since',None) is None:self.board_unavailable_since=now
+        self.set_scan_problem(problem if now-self.board_unavailable_since>=2 else 'board_checking')
+        if not was_paused:self.draw()
+
     def receive_checkmate(self,candidate):
         if candidate is None or candidate.get('problem'):
-            if not self.tracking_paused:logging.info('Checkmate paused: board not visible')
-            was_paused=self.tracking_paused
-            self.tracking_paused=True; self.sync_signature=None; self.sync_count=0
-            self.set_scan_problem(candidate.get('problem','board_missing') if candidate else 'board_missing')
-            if not was_paused:self.draw()
+            self.board_unavailable(candidate.get('problem','board_missing') if candidate else 'board_missing')
             return
         if candidate.get('area'):self.area=candidate['area']
         placement=candidate['placement']; signature=placement.board_fen()
@@ -1008,8 +1026,7 @@ class App:
         if signature!=self.board.board_fen():
             self.apply_checkmate(placement,candidate['image'])
         if signature!=self.board.board_fen():
-            self.tracking_paused=True
-            self.set_scan_problem('board_unreadable')
+            self.board_unavailable('board_unreadable')
             return
         if self.refresh_metadata_pending:
             if not getattr(self,'puzzle_active',False):
@@ -1018,6 +1035,7 @@ class App:
             self.fen.set(self.board.fen()); self.update_history()
             self.analyzed=None; self.draw()
         was_paused=self.tracking_paused; self.tracking_paused=False
+        self.board_unavailable_since=None
         self.set_scan_problem()
         if was_paused:self.draw()
         if self.board.turn==self.orientation and self.analyzed!=self.board.fen() and not self.busy:
@@ -1140,7 +1158,8 @@ class App:
             paused=getattr(self,'tracking_paused',False)
             self.set_hud_text('hud_problem',getattr(self,'scan_problem_message',''))
             self.set_hud_text('hud_move','Đang refresh…' if self.refreshing else
-                              'Tạm dừng · Chờ bàn cờ' if paused else self.move.cget('text'))
+                              ('Đang đồng bộ…' if not getattr(self,'scan_problem_message','')
+                               else 'Tạm dừng · Kiểm tra bàn') if paused else self.move.cget('text'))
             self.set_hud_text('hud_line','Giữ thế cờ cuối cùng' if paused else self.line.cget('text'))
             self.set_hud_text('hud_last','Vừa đi  '+(self.last_moves[chess.WHITE] if self.board.turn==chess.BLACK else self.last_moves[chess.BLACK]))
     def manual(self):

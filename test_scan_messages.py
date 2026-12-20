@@ -1,4 +1,5 @@
 import queue
+import time
 from types import SimpleNamespace
 from app import App, scan_message
 
@@ -16,6 +17,9 @@ def test_scan_messages_and_recovery():
     app.scan_problem_message=''
     app.set_scan_problem('phone_missing')
     assert 'Không thấy Phone Link' in app.status.text
+    app.receive_checkmate({'problem':'board_missing'})
+    assert 'Đang xác nhận' in app.status.text
+    app.board_unavailable_since=time.monotonic()-3
     app.receive_checkmate({'problem':'board_missing'})
     assert 'Không thấy bàn cờ' in app.status.text and app.tracking_paused
     app.receive_checkmate({'problem':'board_unreadable'})

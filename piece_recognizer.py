@@ -107,11 +107,40 @@ def board_visible(image):
     a = np.asarray(image.convert('RGB'), dtype=np.float32)
     r, g, b = a.transpose(2, 0, 1)
     green = (g > r * 1.10) & (g > b * 1.15)
+    # Last-move highlights replace the green background on individual squares.
+    highlight = (r > g*.76) & (g > b*1.35) & (r > b*1.4)
     h, w = green.shape
-    coverage = [green[round(y*h/8):round((y+1)*h/8),
-                      round(x*w/8):round((x+1)*w/8)].mean()
+    background = green | highlight
+    coverage = [background[round(y*h/8):round((y+1)*h/8),
+                           round(x*w/8):round((x+1)*w/8)].mean()
                 for y in range(8) for x in range(8)]
     return green.mean() > .45 and min(coverage) > .20
+
+
+def legal_position_from_scores(scores, current):
+    """Resolve uncertain squares using positions reachable in at most two plies."""
+    minimum={s: min(options.values()) for s,options in scores.items()}
+    ranked={}
+    def consider(board):
+        key=board.board_fen()
+        if key in ranked:return
+        excess=[scores[s].get(p.symbol() if (p:=board.piece_at(s)) else '.',1.0)-minimum[s]
+                for s in chess.SQUARES]
+        ranked[key]=(sum(excess),max(excess),board.copy(stack=False))
+    probe=current.copy(stack=False)
+    consider(probe)
+    for first in list(probe.legal_moves):
+        probe.push(first); consider(probe)
+        for second in list(probe.legal_moves):
+            probe.push(second); consider(probe); probe.pop()
+        probe.pop()
+    choices=sorted(ranked.values(),key=lambda item:item[0])
+    if not choices:return None
+    cost,worst,best=choices[0]
+    # Require evidence across the board and separation from the next position.
+    if worst>.12 or cost>.30 or (len(choices)>1 and choices[1][0]-cost<.08):
+        return None
+    return best
 
 
 def highlighted_squares(image, white_bottom=True):
