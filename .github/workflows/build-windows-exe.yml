@@ -27,15 +27,23 @@ jobs:
         shell: pwsh
         run: |
           python bootstrap.py
+          if (-not (Test-Path "engine/stockfish/stockfish-windows-x86-64-universal.exe")) { throw "Stockfish engine missing after bootstrap" }
+
+      - name: Run tests
+        shell: pwsh
+        run: |
+          python -m unittest test_app_paths test_scan_messages -v
 
       - name: Build exe
         shell: pwsh
         run: |
           $engine = Join-Path $PWD "engine\stockfish"
           $args = @('--noconsole','--onefile','--name','StockfishPhoneLink')
-          if (Test-Path $engine) { $args += @('--add-data', "$engine;engine/stockfish") }
+          if (-not (Test-Path (Join-Path $engine "stockfish-windows-x86-64-universal.exe"))) { throw "Stockfish engine missing" }
+          $args += @('--add-data', "$engine;engine/stockfish")
           foreach ($f in @("windows_ocr.ps1","reference_opening.png","reference_checkmate.png")) {
-            if (Test-Path $f) { $args += @('--add-data', "$f;.") }
+            if (-not (Test-Path $f)) { throw "Missing required resource: $f" }
+            $args += @('--add-data', "$f;.")
           }
           python -m PyInstaller @args app.py
 
@@ -48,15 +56,21 @@ jobs:
           if (Test-Path engine/stockfish) { Copy-Item engine/stockfish $stage/stockfish -Recurse }
           Copy-Item README.md $stage/
           Compress-Archive -Path "$stage/*" -DestinationPath dist/StockfishPhoneLink-win64-exe.zip -Force
+          (Get-FileHash dist/StockfishPhoneLink-win64-exe.zip -Algorithm SHA256).Hash + "  StockfishPhoneLink-win64-exe.zip" | Set-Content dist/StockfishPhoneLink-win64-exe.zip.sha256
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: StockfishPhoneLink-win64-exe
-          path: dist/StockfishPhoneLink-win64-exe.zip
+          path: |
+            dist/StockfishPhoneLink-win64-exe.zip
+            dist/StockfishPhoneLink-win64-exe.zip.sha256
 
       - name: Upload to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/StockfishPhoneLink-win64-exe.zip
+          body_path: RELEASE_NOTES.md
+          files: |
+            dist/StockfishPhoneLink-win64-exe.zip
+            dist/StockfishPhoneLink-win64-exe.zip.sha256

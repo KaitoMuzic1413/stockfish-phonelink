@@ -9,9 +9,7 @@ board_profile.*
 move_session.json
 diagnostic_board.png
 .env
-@'
 build/
 dist/
 *.exe
-__pycache__/
-'@ | Add-Content .gitignore
+startup-error.log

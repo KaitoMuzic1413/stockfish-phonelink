@@ -1,4 +1,4 @@
-﻿# Stockfish + Phone Link
+# Stockfish + Phone Link
 
 Ứng dụng Windows dùng Stockfish để theo dõi và gợi ý nước đi cho bàn cờ đang hiển thị trong **Phone Link** (Phone screen / màn hình điện thoại phản chiếu trên Windows).
 
@@ -19,13 +19,10 @@
 ### Cách 1: Tải từ GitHub Release (dành cho người dùng)
 
 1. Vào trang **Releases** của repo GitHub.
-2. Tải file `.zip` (ví dụ `Stockfish-PhoneLink-win64.zip`) ở phần **Assets**.
+2. Tải file `StockfishPhoneLink-win64-exe.zip` ở phần **Assets**.
 3. Giải nén toàn bộ vào một thư mục, ví dụ `C:\Stockfish-PhoneLink`.
-4. Mở thư mục đã giải nén và chạy file:
-   - `Setup.cmd` (chỉ cần chạy lần đầu)
-   - `Start.cmd` để mở ứng dụng
-
-> Nếu bản Release có kèm file ứng dụng `StockfishPhoneLink.exe` (bản đóng gói), bạn có thể mở trực tiếp file `.exe` đó sau khi giải nén. Không đổi tên/xóa các thư mục đi kèm.
+4. Mở `StockfishPhoneLink.exe` trong thư mục đã giải nén. Bản này đã kèm Stockfish và tài nguyên, **không cần cài Python**, không cần chạy `Setup.cmd`. Không đổi tên/xóa thư mục `stockfish` đi kèm.
+5. Nếu app không mở được, xem `startup-error.log` trong `%APPDATA%\StockfishPhoneLink`.
 
 ### Cách 2: Tải mã nguồn
 

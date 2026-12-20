@@ -51,7 +51,12 @@ def phone_window():
 class WindowFrames:
     """Read frames of the Phone Link window even when another window covers it."""
     def __init__(self,target):
-        from windows_capture import WindowsCapture
+        try:
+            from windows_capture import WindowsCapture
+        except ImportError as exc:
+            raise RuntimeError(
+                'Thiếu thư viện windows-capture trong bản đóng gói; '
+                'hãy tải lại bản release đầy đủ.') from exc
         self.hwnd=target['hwnd']
         self.origin=(target['left'],target['top']); self.latest=None; self.size=None
         self.lock=threading.Lock(); self.ready=threading.Event(); self.closed=False

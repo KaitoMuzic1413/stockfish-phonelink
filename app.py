@@ -14,14 +14,37 @@ def app_root():
 ROOT = app_root()
 BUNDLE_ROOT = getattr(sys, '_MEIPASS', ROOT)
 sys.path.insert(0, os.path.join(ROOT, 'vendor'))
-import chess, chess.engine, mss
-import numpy as np
-from PIL import Image, ImageTk, ImageStat, ImageChops
-from board_locator import locate_board, inspect_start
-from move_reader import strip_box, read_row, infer_bottom, extend_history
-from phone_capture import phone_window, WindowFrames
-from piece_recognizer import (PieceRecognizer, is_green_board, board_visible, infer_turn,
-                              last_move_from_highlights, legal_position_from_scores)
+import app_paths
+# Writable state (log/profile/session) goes to %APPDATA% in the frozen
+# release: the folder holding the .exe may be read-only for the user.
+DATA_ROOT = str(app_paths.data_dir())
+try:
+    import chess, chess.engine, mss
+    import numpy as np
+    from PIL import Image, ImageTk, ImageStat, ImageChops
+    from board_locator import locate_board, inspect_start
+    from move_reader import strip_box, read_row, infer_bottom, extend_history
+    from phone_capture import phone_window, WindowFrames
+    from piece_recognizer import (PieceRecognizer, is_green_board, board_visible, infer_turn,
+                                  last_move_from_highlights, legal_position_from_scores)
+except Exception as exc:
+    # --noconsole hides tracebacks; leave a log and a dialog instead of
+    # the app silently doing nothing when double-clicked.
+    import traceback
+    detail = traceback.format_exc()
+    try:
+        with open(os.path.join(DATA_ROOT, 'startup-error.log'), 'a', encoding='utf-8') as f:
+            f.write(detail + '\n')
+    except OSError:
+        pass
+    try:
+        _root = tk.Tk(); _root.withdraw()
+        messagebox.showerror('Stockfish PhoneLink',
+            'Ứng dụng không khởi động được: %s\nXem startup-error.log trong %s' % (exc, DATA_ROOT))
+        _root.destroy()
+    except Exception:
+        pass
+    raise SystemExit(1)
 SCAN_MESSAGES = {
     'phone_missing': 'Không thấy Phone Link. Mở Phone screen rồi thử lại.',
     'board_missing': 'Không thấy bàn cờ trên Phone Link. Đang chờ bàn hiện lại.',
@@ -52,7 +75,7 @@ def puzzle_line(board, moves, limit=6):
         if move not in position.legal_moves:break
         san.append(position.san(move)); position.push(move)
     return 'Tiếp diễn  ' + ' '.join(san) if san else ''
-logging.basicConfig(filename=os.path.join(ROOT,'recognition.log'),level=logging.INFO,
+logging.basicConfig(filename=os.path.join(DATA_ROOT,'recognition.log'),level=logging.INFO,
                     format='%(asctime)s %(levelname)s %(message)s',encoding='utf-8')
 PIECE_NAMES = {chess.PAWN:'Tốt', chess.KNIGHT:'Mã', chess.BISHOP:'Tượng',
                chess.ROOK:'Xe', chess.QUEEN:'Hậu', chess.KING:'Vua'}
@@ -199,13 +222,13 @@ class App:
         ttk.Button(f,text='Chọn Stockfish.exe',command=self.choose).pack(fill='x',pady=3)
         label('Bấm hai ô trên bàn để sửa nước đi. Dùng khi luật chơi cho phép.','Muted.TLabel').pack_configure(pady=(6,0))
         self.draw()
-        candidates=[
-            os.path.join(ROOT,'engine','stockfish','stockfish-windows-x86-64-universal.exe'),
-            os.path.join(ROOT,'stockfish','stockfish-windows-x86-64-universal.exe'),
-            os.path.join(BUNDLE_ROOT,'engine','stockfish','stockfish-windows-x86-64-universal.exe'),
-        ]
+        candidates=[str(p) for p in app_paths.engine_candidates()]
         self.path=next((p for p in candidates if os.path.exists(p)),candidates[0])
         if os.path.exists(self.path): self.load(self.path)
+        else:
+            problems=app_paths.startup_problems()
+            logging.warning('Startup problems: %s', problems)
+            self.status.config(text='Chưa thấy Stockfish engine. Bấm “Chọn Stockfish.exe” hoặc tải lại bản release đầy đủ.')
         root.after(150,self.poll); root.protocol('WM_DELETE_WINDOW',self.close)
         def center_window():
             try:
@@ -336,7 +359,7 @@ class App:
         self.last_moves={chess.WHITE:'—',chess.BLACK:'—'}; self.update_history()
         self.fen.set(self.board.fen()); self.draw()
         try:
-            image.save(os.path.join(ROOT,'board_profile.png'))
+            image.save(os.path.join(DATA_ROOT,'board_profile.png'))
             self.save_session()
         except OSError:pass
         return True
@@ -515,15 +538,15 @@ class App:
         logging.info('Checkmate updated: %s',self.board.fen())
     def save_session(self):
         try:
-            with open(os.path.join(ROOT,'board_profile.json'),'w',encoding='utf-8') as f:
+            with open(os.path.join(DATA_ROOT,'board_profile.json'),'w',encoding='utf-8') as f:
                 json.dump({'orientation':self.orientation,'template_orientation':self.template_orientation,
                            'template_fen':self.template_fen,'fen':self.board.fen()},f)
         except OSError:pass
     def restore_position(self,area,image):
         """Resume a board using the piece set learned at the start of a previous game."""
         try:
-            with open(os.path.join(ROOT,'board_profile.json'),encoding='utf-8') as f:profile=json.load(f)
-            with Image.open(os.path.join(ROOT,'board_profile.png')) as saved:
+            with open(os.path.join(DATA_ROOT,'board_profile.json'),encoding='utf-8') as f:profile=json.load(f)
+            with Image.open(os.path.join(DATA_ROOT,'board_profile.png')) as saved:
                 template_orientation=profile.get('template_orientation',profile['orientation'])
                 template_fen=profile.get('template_fen',chess.STARTING_FEN)
                 samples=self.features(saved.convert('RGB'),template_orientation)
@@ -632,7 +655,7 @@ class App:
         history=[]
         if row[0]>1:
             try:
-                with open(os.path.join(ROOT,'move_session.json'),encoding='utf-8') as f:history=json.load(f)
+                with open(os.path.join(DATA_ROOT,'move_session.json'),encoding='utf-8') as f:history=json.load(f)
             except (OSError,ValueError):return False
         history=extend_history(row,history)
         if history is None:return False
@@ -661,12 +684,12 @@ class App:
         if len(symbols)==12:
             self.template_orientation=self.orientation; self.template_fen=board.fen()
             try:
-                image.save(os.path.join(ROOT,'board_profile.png')); self.save_session()
+                image.save(os.path.join(DATA_ROOT,'board_profile.png')); self.save_session()
             except OSError:pass
         return True
     def save_moves(self):
         try:
-            with open(os.path.join(ROOT,'move_session.json'),'w',encoding='utf-8') as f:json.dump(self.move_history,f)
+            with open(os.path.join(DATA_ROOT,'move_session.json'),'w',encoding='utf-8') as f:json.dump(self.move_history,f)
         except OSError:pass
     def select(self):
         self.stop_tracking(restore=False); self.root.iconify()

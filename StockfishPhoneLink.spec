@@ -5,7 +5,7 @@ a = Analysis(
     ['app.py'],
     pathex=[],
     binaries=[],
-    datas=[('D:/chessAI/Stockfish-PhoneLink/engine/stockfish', 'engine/stockfish'), ('D:/chessAI/Stockfish-PhoneLink/windows_ocr.ps1', '.'), ('D:/chessAI/Stockfish-PhoneLink/reference_opening.png', '.'), ('D:/chessAI/Stockfish-PhoneLink/reference_checkmate.png', '.')],
+    datas=[('engine/stockfish', 'engine/stockfish'), ('windows_ocr.ps1', '.'), ('reference_opening.png', '.'), ('reference_checkmate.png', '.')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},
