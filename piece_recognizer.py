@@ -119,8 +119,17 @@ def is_green_board(image):
     return float(green.mean()) > .45
 
 
-def board_visible(image):
-    """Reject covered or missing squares before attempting recognition."""
+def board_visibility(image):
+    """Measure how much board background is visible, square by square.
+
+    There is deliberately no minimum pixel size here: a 495x495 crop is
+    plenty sharp (each square is ~62px).  ``visible`` only says whether
+    every square still shows >20% green/highlight background and the
+    crop as a whole is >45% green.  A single covered or mis-cropped
+    square flips it to False, so callers that can still verify the
+    position another way (legal beam search) should treat this as a
+    diagnostic, not a hard gate.
+    """
     a = np.asarray(image.convert('RGB'), dtype=np.float32)
     r, g, b = a.transpose(2, 0, 1)
     green = (g > r * 1.10) & (g > b * 1.15)
@@ -128,10 +137,23 @@ def board_visible(image):
     highlight = (r > g*.76) & (g > b*1.35) & (r > b*1.4)
     h, w = green.shape
     background = green | highlight
-    coverage = [background[round(y*h/8):round((y+1)*h/8),
-                           round(x*w/8):round((x+1)*w/8)].mean()
+    coverage = [(float(background[round(y*h/8):round((y+1)*h/8),
+                                  round(x*w/8):round((x+1)*w/8)].mean()), y, x)
                 for y in range(8) for x in range(8)]
-    return green.mean() > .45 and min(coverage) > .20
+    min_coverage, worst_row, worst_col = min(coverage)
+    green_fraction = float(green.mean())
+    return {
+        'visible': green_fraction > .45 and min_coverage > .20,
+        'green_fraction': green_fraction,
+        'min_coverage': min_coverage,
+        # 1-based row/column from the top-left of the crop, for the log.
+        'worst_square': (worst_row + 1, worst_col + 1),
+    }
+
+
+def board_visible(image):
+    """Reject covered or missing squares before attempting recognition."""
+    return board_visibility(image)['visible']
 
 
 def legal_position_from_scores(scores, current):

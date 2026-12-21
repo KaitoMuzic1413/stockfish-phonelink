@@ -25,7 +25,8 @@ try:
     from board_locator import locate_board, inspect_start
     from move_reader import strip_box, read_row, infer_bottom, extend_history
     from phone_capture import phone_window, WindowFrames
-    from piece_recognizer import (PieceRecognizer, is_green_board, board_visible, infer_turn,
+    from piece_recognizer import (PieceRecognizer, is_green_board, board_visible,
+                                  board_visibility, infer_turn,
                                   last_move_from_highlights, legal_position_from_scores,
                                   beam_position_from_scores, recognition_diagnostics)
 except Exception as exc:
@@ -431,7 +432,10 @@ class App:
 
     def read_tracked_checkmate(self,image,orientation,current):
         board=self.read_checkmate(image,orientation)
-        if board is not None or not board_visible(image):return board
+        if board is not None:return board
+        # Same coverage heuristic as the initial scan: do not let one
+        # covered square block the legal-position check, whose cost and
+        # separation thresholds still guard against a wrong position.
         key=(image.mode,image.size,orientation,image.tobytes(),current.fen())
         cached=getattr(self,'_tracked_cache',None)
         if cached is not None and cached[0]==key:
@@ -508,12 +512,46 @@ class App:
         if not is_green_board(image):
             self._green_reject_reason='board_region_off'
             return False
-        if not board_visible(image):
-            self._green_reject_reason='board_region_off'
-            logging.warning('Green fallback: board not fully visible size=%sx%s',
-                            image.width,image.height)
-            return False
-        orientations=(True,False) if self.auto_color.get() else (self.white.get(),)
+        # board_visible() is a background-coverage heuristic, not a size
+        # check: one covered/mis-cropped square (min coverage <= .20)
+        # used to reject the whole 495x495 board before recognition ran,
+        # even when every piece was readable.  Log the coverage and let
+        # the strict legal beam search below decide; only report
+        # board_region_off if nothing can verify the position.
+        visibility=board_visibility(image)
+        if not visibility['visible']:
+            logging.warning(
+                'Green fallback: board not fully visible size=%sx%s '
+                'green_fraction=%.3f min_coverage=%.3f worst_square=%s; '
+                'trying recognition anyway',
+                image.width,image.height,visibility['green_fraction'],
+                visibility['min_coverage'],visibility['worst_square'])
+            # Auto-refine inside the Phone Link crop: the located bounds
+            # may include a dark UI strip, shifting every square.  Find
+            # the green board again within the crop and shrink to it,
+            # adjusting the tracking area by the same offset/scale, so
+            # the user is not asked to select the region manually.
+            refined=locate_board(image)
+            if refined and refined!=(0,0,image.width,image.height):
+                rx,ry,rx2,ry2=refined
+                if min(rx2-rx,ry2-ry)>=.7*min(image.width,image.height):
+                    area={'left':round(area['left']+rx*area['width']/image.width),
+                          'top':round(area['top']+ry*area['height']/image.height),
+                          'width':round((rx2-rx)*area['width']/image.width),
+                          'height':round((ry2-ry)*area['height']/image.height)}
+                    image=image.crop(refined)
+                    visibility=board_visibility(image)
+                    logging.warning(
+                        'Green fallback: auto-refined board bounds to %s '
+                        'size=%sx%s visible=%s min_coverage=%.3f',
+                        refined,image.width,image.height,
+                        visibility['visible'],visibility['min_coverage'])
+        # Try the selected colour first, then the flipped board: playing
+        # black (white on top) with the colour setting still on white
+        # otherwise never reaches the correct orientation.  The beam
+        # cost/separation checks keep a wrong orientation from matching.
+        selected=self.white.get()
+        orientations=(True,False) if self.auto_color.get() else (selected,not selected)
         starts=self.green_fallback_starts()
         for orientation in orientations:
             scores=self.checkmate_reader().scores(image,orientation)
@@ -535,7 +573,11 @@ class App:
             logging.info('Green fallback synchronized by start calibration')
             return True
         profile=os.path.join(DATA_ROOT,'board_profile.json')
-        if not os.path.exists(profile):
+        if not visibility['visible']:
+            # Recognition was attempted and still could not verify the
+            # position, so the crop really is covered or off-frame.
+            self._green_reject_reason='board_region_off'
+        elif not os.path.exists(profile):
             self._green_reject_reason='board_no_profile'
         logging.warning('Green fallback exhausted: reason=%s profile=%s log=%s',
                         self._green_reject_reason,profile,
