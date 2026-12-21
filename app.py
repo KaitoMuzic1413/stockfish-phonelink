@@ -26,7 +26,8 @@ try:
     from move_reader import strip_box, read_row, infer_bottom, extend_history
     from phone_capture import phone_window, WindowFrames
     from piece_recognizer import (PieceRecognizer, is_green_board, board_visible, infer_turn,
-                                  last_move_from_highlights, legal_position_from_scores)
+                                  last_move_from_highlights, legal_position_from_scores,
+                                  beam_position_from_scores, recognition_diagnostics)
 except Exception as exc:
     # --noconsole hides tracebacks; leave a log and a dialog instead of
     # the app silently doing nothing when double-clicked.
@@ -49,6 +50,12 @@ SCAN_MESSAGES = {
     'phone_missing': 'Không thấy Phone Link. Mở Phone screen rồi thử lại.',
     'board_missing': 'Không thấy bàn cờ trên Phone Link. Đang chờ bàn hiện lại.',
     'board_unreadable': 'Thấy bàn cờ nhưng chưa đọc được thế cờ. Đang thử lại.',
+    'board_no_profile': 'Thấy bàn cờ nhưng chưa có mẫu căn chỉnh và quân chưa khớp đủ chắc. '
+                        'Bấm “Chọn vùng bàn cờ” rồi kéo đúng khung bàn cờ.',
+    'board_pieces_uncertain': 'Thấy bàn cờ nhưng một số quân chưa khớp đủ chắc để chốt thế cờ. '
+                              'Giữ Phone Link không bị che, hoặc bấm “Chọn vùng bàn cờ” kéo đúng khung.',
+    'board_region_off': 'Vùng bàn cờ có vẻ lệch khung. Bấm “Chọn vùng bàn cờ” rồi kéo đúng '
+                        'góc trên trái đến góc dưới phải của bàn cờ.',
     'capture_error': 'Lỗi đọc hình Phone Link. Đang kết nối lại.',
     'board_checking': 'Đang xác nhận vị trí bàn cờ…',
 }
@@ -57,6 +64,9 @@ def scan_message(problem, detail=None):
     message=SCAN_MESSAGES.get(problem, SCAN_MESSAGES['capture_error'])
     if problem=='capture_error' and detail:
         message+=' '+str(detail)[:160]
+    if problem in ('board_unreadable','board_no_profile',
+                   'board_pieces_uncertain','board_region_off'):
+        message+=' Log: '+os.path.join(DATA_ROOT,'recognition.log')
     return message
 
 def puzzle_position(placement, side):
@@ -403,9 +413,17 @@ class App:
             return None
         board,margins,scores=self.checkmate_reader().read(image,orientation)
         # An uncertain square often means a notification or animation covers it.
-        margin=min(margins.values()); loss=max(min(v.values()) for v in scores.values())
+        diag=recognition_diagnostics(scores,margins)
+        self._checkmate_diagnostic=diag
+        margin=diag['min_margin']; loss=diag['max_loss']
         if margin<.06 or loss>.32:
-            logging.debug('Checkmate rejected: margin=%.3f loss=%.3f',margin,loss)
+            reader=self.checkmate_reader()
+            logging.warning(
+                'Checkmate rejected: size=%sx%s margin=%.3f loss=%.3f '
+                'worst_squares=%s references_loaded=%s references_missing=%s',
+                image.width,image.height,margin,loss,diag['worst_squares'],
+                getattr(reader,'loaded_references',[]),
+                getattr(reader,'missing_references',[]))
             self._checkmate_cache=(key,None)
             return None
         self._checkmate_cache=(key,board.copy(stack=False))
@@ -423,22 +441,12 @@ class App:
         self._tracked_cache=(key,board.copy(stack=False) if board is not None else None)
         return board
 
-    def accept_checkmate(self,area,image):
-        if not is_green_board(image) or not board_visible(image):return False
-        board=self.read_checkmate(image,True)
-        if board is None:return False
-        if self.auto_color.get():
-            def advance(b):
-                return sum((chess.square_rank(s)-3.5)*(1 if p.color else -1)
-                           for s,p in b.piece_map().items() if p.piece_type in (chess.PAWN,chess.KING))
-            orientation=advance(board)<=0
-            self.white.set(orientation)
-        else:orientation=self.white.get()
-        if not orientation:board=self.read_checkmate(image,False)
-        if board is None:return False
+    def adopt_checkmate_board(self,area,image,board,orientation,known_turn=False):
         turn=infer_turn(board,image,orientation)
         if board.board_fen()==chess.STARTING_BOARD_FEN:
             board=chess.Board()
+        elif known_turn and turn is None and board.is_valid():
+            pass  # Beam search already knows whose turn it is.
         else:
             if turn is None:
                 valid=[]
@@ -461,6 +469,78 @@ class App:
         self.fen.set(self.board.fen()); self.draw(); self.update_history()
         logging.info('Checkmate synchronized: %s',self.board.fen())
         return True
+
+    def accept_checkmate(self,area,image):
+        if not is_green_board(image) or not board_visible(image):return False
+        board=self.read_checkmate(image,True)
+        if board is None:return False
+        if self.auto_color.get():
+            def advance(b):
+                return sum((chess.square_rank(s)-3.5)*(1 if p.color else -1)
+                           for s,p in b.piece_map().items() if p.piece_type in (chess.PAWN,chess.KING))
+            orientation=advance(board)<=0
+            self.white.set(orientation)
+        else:orientation=self.white.get()
+        if not orientation:board=self.read_checkmate(image,False)
+        if board is None:return False
+        return self.adopt_checkmate_board(area,image,board,orientation)
+
+    def green_fallback_starts(self):
+        starts=[chess.Board()]
+        try:
+            with open(os.path.join(DATA_ROOT,'board_profile.json'),encoding='utf-8') as f:
+                profile=json.load(f)
+            starts.append(chess.Board(profile['fen']))
+        except (OSError,ValueError,KeyError) as exc:
+            logging.warning('No usable board profile in %s: %s',DATA_ROOT,exc)
+        if getattr(self,'board',None) is not None:
+            starts.append(self.board.copy(stack=False))
+        return starts
+
+    def accept_green_fallback(self,area,image):
+        """Recover a green board the strict per-square reader rejected.
+
+        Order: legal beam search from the start/profile/current position
+        (covers a game a few moves in, e.g. e4 c5 Nc3 Nc6), then the
+        learned-template profile, then start-position calibration.
+        """
+        self._green_reject_reason='board_pieces_uncertain'
+        if not is_green_board(image):
+            self._green_reject_reason='board_region_off'
+            return False
+        if not board_visible(image):
+            self._green_reject_reason='board_region_off'
+            logging.warning('Green fallback: board not fully visible size=%sx%s',
+                            image.width,image.height)
+            return False
+        orientations=(True,False) if self.auto_color.get() else (self.white.get(),)
+        starts=self.green_fallback_starts()
+        for orientation in orientations:
+            scores=self.checkmate_reader().scores(image,orientation)
+            diag=recognition_diagnostics(scores)
+            logging.warning(
+                'Green fallback beam search orientation=%s size=%sx%s '
+                'margin=%.3f loss=%.3f worst_squares=%s',
+                orientation,image.width,image.height,
+                diag['min_margin'],diag['max_loss'],diag['worst_squares'])
+            board=beam_position_from_scores(scores,starts)
+            if board is not None:
+                self.white.set(orientation)
+                logging.info('Green fallback synchronized by beam search: %s',board.fen())
+                return self.adopt_checkmate_board(area,image,board,orientation,known_turn=True)
+        if self.restore_position(area,image):
+            logging.info('Green fallback synchronized from board profile')
+            return True
+        if self.calibrate(area,image):
+            logging.info('Green fallback synchronized by start calibration')
+            return True
+        profile=os.path.join(DATA_ROOT,'board_profile.json')
+        if not os.path.exists(profile):
+            self._green_reject_reason='board_no_profile'
+        logging.warning('Green fallback exhausted: reason=%s profile=%s log=%s',
+                        self._green_reject_reason,profile,
+                        os.path.join(DATA_ROOT,'recognition.log'))
+        return False
 
     def accept_puzzle(self,area,image):
         if not is_green_board(image) or not board_visible(image):return False
@@ -714,12 +794,20 @@ class App:
             sb=strip_box((x,y,x+size,y+size))
             row=read_row(im.crop(sb)) if sb[0]>=0 and sb[1]>=0 and sb[2]<=im.width else None
             strip=(sb[0]+mon['left'],sb[1]+mon['top'],sb[2]+mon['left'],sb[3]+mon['top'])
-            if self.accept_move_row(area,crop,row,strip) or self.calibrate(area,crop) or self.restore_position(area,crop):
+            green=is_green_board(crop)
+            accepted=(self.accept_checkmate(area,crop)
+                      or self.accept_green_fallback(area,crop)) if green else (
+                self.accept_move_row(area,crop,row,strip)
+                or self.calibrate(area,crop) or self.restore_position(area,crop))
+            if accepted:
                 self.manual_selection=True
-                self.status.config(text='Đã lấy mẫu. Bấm bắt đầu theo dõi.')
+                self.status.config(text='Đã đọc thế cờ. Bấm bắt đầu theo dõi.')
             elif messagebox.askyesno('Lấy mẫu quân','Bàn đang ở đúng vị trí xuất phát, đủ 32 quân?',parent=self.root):
                 if self.calibrate(area,crop,force_start=True):self.status.config(text='Đã lấy mẫu. Bấm bắt đầu theo dõi.')
-            else:self.status.config(text='Hãy chọn bàn ở vị trí xuất phát.')
+            else:
+                problem=getattr(self,'_green_reject_reason','board_unreadable') if green else 'board_unreadable'
+                self.set_scan_problem(problem)
+                messagebox.showwarning('Tìm bàn cờ',self.scan_problem_message,parent=self.root)
         def cancel(e):w.destroy(); self.root.deiconify()
         c.bind('<Button-1>',down); c.bind('<B1-Motion>',drag); c.bind('<ButtonRelease-1>',up); w.bind('<Escape>',cancel); w.focus_force()
     def features(self,im,orientation=None):
@@ -760,7 +848,7 @@ class App:
     def begin_tracking(self):
         if self.running or self.detecting:return
         if not self.manual_selection:self.auto_find(); return
-        if not self.area or (self.mode!='moves' and not self.templates):self.auto_find(); return
+        if not self.area or (self.mode not in ('moves','checkmate') and not self.templates):self.auto_find(); return
         if not self.engine: self.choose()
         if not self.engine:return
         self.start_tracking()
@@ -1120,13 +1208,16 @@ class App:
             if self.puzzle_active:
                 accepted=self.accept_puzzle(area,image)
             else:
-                accepted=self.accept_checkmate(area,image) if green else (
+                accepted=(self.accept_checkmate(area,image)
+                          or self.accept_green_fallback(area,image)) if green else (
                     self.accept_move_row(area,image,row,strip) or self.calibrate(area,image) or self.restore_position(area,image))
             if not accepted:
-                logging.warning('Board found but synchronization rejected (green=%s)',green)
+                problem=getattr(self,'_green_reject_reason','board_unreadable') if green else 'board_unreadable'
+                logging.warning('Board found but synchronization rejected (green=%s reason=%s size=%sx%s)',
+                                green,problem,image.width,image.height)
                 if frames:frames.close()
                 self.root.deiconify()
-                self.set_scan_problem('board_unreadable')
+                self.set_scan_problem(problem)
                 messagebox.showwarning('Tìm bàn cờ',self.scan_problem_message,parent=self.root)
                 continue
             self.set_scan_problem()

@@ -2,6 +2,7 @@
 from pathlib import Path
 from collections import OrderedDict
 from threading import Lock
+import logging
 import sys
 import numpy as np
 from PIL import Image
@@ -42,20 +43,34 @@ def board_tiles(image):
 
 
 class PieceRecognizer:
-    def __init__(self):
+    def __init__(self, asset_root=None):
         labels, samples = [], []
+        self.loaded_references = []
+        self.missing_references = []
+        root = Path(asset_root) if asset_root is not None else ASSET_ROOT
         for filename, fen in REFERENCES:
             try:
-                with Image.open(ASSET_ROOT / filename) as image:
+                with Image.open(root / filename) as image:
                     board = chess.Board(fen + ' w - - 0 1')
                     for row, col, sample in board_tiles(image):
                         piece = board.piece_at(chess.square(col, 7-row))
                         labels.append(piece.symbol() if piece else '.')
                         samples.append(sample)
-            except OSError:
-                continue
+                self.loaded_references.append(filename)
+            except OSError as exc:
+                # A partially bundled release must not silently lose half
+                # of its templates: recognition then fails on real boards
+                # with no clue in the log.
+                self.missing_references.append(filename)
+                logging.warning('Missing Checkmate reference %s in %s: %s',
+                                filename, root, exc)
+        if self.missing_references:
+            logging.warning('Checkmate references loaded=%s missing=%s',
+                            self.loaded_references, self.missing_references)
         if not samples:
-            raise RuntimeError('Thiếu ảnh mẫu nhận diện Checkmate.')
+            raise RuntimeError(
+                'Thiếu ảnh mẫu nhận diện Checkmate: '
+                + ', '.join(self.missing_references))
         self.samples = np.asarray(samples)
         self.groups = {label: np.flatnonzero(np.asarray(labels) == label)
                        for label in set(labels)}
@@ -141,6 +156,89 @@ def legal_position_from_scores(scores, current):
     cost,worst,best=choices[0]
     # Require evidence across the board and separation from the next position.
     if worst>.12 or cost>.30 or (len(choices)>1 and choices[1][0]-cost<.08):
+        return None
+    return best
+
+
+def recognition_diagnostics(scores, margins=None, limit=5):
+    """Summarize why a board read was rejected, for the log and the UI."""
+    rows = []
+    for sq, options in scores.items():
+        ranked = sorted(options.items(), key=lambda item: item[1])
+        symbol, loss = ranked[0]
+        second_symbol, second_loss = ranked[1] if len(ranked) > 1 else ('?', loss)
+        margin = margins[sq] if margins is not None else second_loss - loss
+        rows.append((margin, loss, sq, symbol, second_symbol))
+    rows.sort(key=lambda row: (row[0], -row[1]))
+    return {
+        'min_margin': rows[0][0] if rows else 0.0,
+        'max_loss': max((row[1] for row in rows), default=0.0),
+        'worst_squares': [
+            (chess.square_name(sq), symbol, second, round(margin, 3), round(loss, 3))
+            for margin, loss, sq, symbol, second in rows[:limit]
+        ],
+    }
+
+
+def beam_position_from_scores(scores, starts, max_plies=6, beam_width=48):
+    """Find a legal position near ``starts`` that best explains ``scores``.
+
+    Initial synchronization used to require every square to be read
+    confidently on its own.  A highlighted last-move square or a slightly
+    different piece theme then rejected the whole board, even when the
+    position was only a few legal moves from the start (or from the last
+    known profile position).  Beam-searching legal continuations lets the
+    confident squares outvote the uncertain ones, while the cost, worst
+    square and separation checks below still reject unrelated boards.
+    """
+    minimum = {s: min(options.values()) for s, options in scores.items()}
+    excess = {
+        s: {symbol: value - minimum[s] for symbol, value in options.items()}
+        for s, options in scores.items()
+    }
+
+    def evaluate(board):
+        values = [
+            excess[s].get(p.symbol() if (p := board.piece_at(s)) else '.', 1.0)
+            for s in chess.SQUARES
+        ]
+        return sum(values), max(values)
+
+    beam = {}
+    for start in starts:
+        if start is None:
+            continue
+        board = start.copy(stack=False)
+        cost, worst = evaluate(board)
+        beam[board.board_fen()] = (cost, worst, board)
+    if not beam:
+        return None
+    seen = dict(beam)
+    for _ in range(max_plies):
+        candidates = dict(seen)
+        for _, _, board in list(beam.values()):
+            for move in board.legal_moves:
+                child = board.copy(stack=False)
+                child.push(move)
+                key = child.board_fen()
+                if key in candidates:
+                    continue
+                cost, worst = evaluate(child)
+                candidates[key] = (cost, worst, child)
+        ranked = sorted(candidates.values(), key=lambda item: item[0])
+        seen = {board.board_fen(): (cost, worst, board)
+                for cost, worst, board in ranked[:beam_width * 4]}
+        beam = {board.board_fen(): (cost, worst, board)
+                for cost, worst, board in ranked[:beam_width]}
+    choices = sorted(seen.values(), key=lambda item: item[0])
+    if not choices:
+        return None
+    cost, worst, best = choices[0]
+    separation = choices[1][0] - cost if len(choices) > 1 else 1.0
+    logging.warning(
+        'Beam position search: best=%s cost=%.3f worst=%.3f separation=%.3f',
+        best.board_fen(), cost, worst, separation)
+    if worst > .25 or cost > .60 or separation < .04:
         return None
     return best
 
