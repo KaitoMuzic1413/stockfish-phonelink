@@ -48,13 +48,13 @@ except Exception as exc:
         pass
     raise SystemExit(1)
 SCAN_MESSAGES = {
-    'phone_missing': 'Không thấy Phone Link. Mở Phone screen rồi thử lại.',
+    'phone_missing': 'Không thấy Phone Link. Mở Phone screen (đừng thu nhỏ cửa sổ) rồi thử lại.',
     'board_missing': 'Không thấy bàn cờ trên Phone Link. Đang chờ bàn hiện lại.',
     'board_unreadable': 'Thấy bàn cờ nhưng chưa đọc được thế cờ. Đang thử lại.',
     'board_no_profile': 'Thấy bàn cờ nhưng chưa có mẫu căn chỉnh và quân chưa khớp đủ chắc. '
                         'Bấm “Chọn vùng bàn cờ” rồi kéo đúng khung bàn cờ.',
     'board_pieces_uncertain': 'Thấy bàn cờ nhưng một số quân chưa khớp đủ chắc để chốt thế cờ. '
-                              'Giữ Phone Link không bị che, hoặc bấm “Chọn vùng bàn cờ” kéo đúng khung.',
+                              'Phóng to cửa sổ Phone Link cho bàn rõ hơn, hoặc bấm “Chọn vùng bàn cờ” kéo đúng khung.',
     'board_region_off': 'Vùng bàn cờ có vẻ lệch khung. Bấm “Chọn vùng bàn cờ” rồi kéo đúng '
                         'góc trên trái đến góc dưới phải của bàn cờ.',
     'capture_error': 'Lỗi đọc hình Phone Link. Đang kết nối lại.',
@@ -359,8 +359,7 @@ class App:
         elif bottom is not None and self.auto_color.get():
             self.white.set(bottom)
         elif self.auto_color.get():
-            self.root.deiconify()
-            answer=messagebox.askyesnocancel('Màu quân','Quân của bạn ở dưới là màu trắng? Chọn Không nếu là đen.',parent=self.root)
+            answer=self.ask_color_choice('Màu quân','Quân ở phía dưới bàn cờ là quân nào?')
             if answer is None:return False
             self.white.set(answer)
         self.mode='visual'; self.area=area; self.board=chess.Board(); self.orientation=self.white.get()
@@ -445,6 +444,43 @@ class App:
         self._tracked_cache=(key,board.copy(stack=False) if board is not None else None)
         return board
 
+
+    def ask_color_choice(self,title,question):
+        """Ask Trắng/Đen with two explicit buttons (never Yes/No).
+
+        Returns True for Trắng, False for Đen, None if cancelled.
+        """
+        self.root.deiconify()
+        result={'value':None}
+        dialog=tk.Toplevel(self.root); dialog.title(title)
+        dialog.transient(self.root); dialog.resizable(False,False)
+        tk.Label(dialog,text=question,padx=16,pady=12,wraplength=360,
+                 justify='left').pack()
+        buttons=tk.Frame(dialog,padx=16,pady=12); buttons.pack()
+        def choose(value):
+            result['value']=value; dialog.destroy()
+        tk.Button(buttons,text='Trắng',width=12,
+                  command=lambda:choose(True)).pack(side='left',padx=6)
+        tk.Button(buttons,text='Đen',width=12,
+                  command=lambda:choose(False)).pack(side='left',padx=6)
+        tk.Button(buttons,text='Hủy',width=12,
+                  command=lambda:choose(None)).pack(side='left',padx=6)
+        dialog.protocol('WM_DELETE_WINDOW',lambda:choose(None))
+        dialog.grab_set(); dialog.focus_force()
+        self.root.wait_window(dialog)
+        return result['value']
+
+    def ask_turn_choice(self,board):
+        """'Tới lượt quân nào?' for a non-start position; remembered per FEN."""
+        remembered=getattr(self,'session_turn_choices',None)
+        if remembered is None:
+            remembered=self.session_turn_choices={}
+        key=board.board_fen()
+        if key in remembered:return remembered[key]
+        answer=self.ask_color_choice('Lượt đi','Tới lượt quân nào?')
+        if answer is not None:remembered[key]=answer
+        return answer
+
     def adopt_checkmate_board(self,area,image,board,orientation,known_turn=False):
         turn=infer_turn(board,image,orientation)
         if board.board_fen()==chess.STARTING_BOARD_FEN:
@@ -459,8 +495,7 @@ class App:
                     if board.is_valid():valid.append(color)
                 if len(valid)==1:turn=valid[0]
                 else:
-                    self.root.deiconify()
-                    answer=messagebox.askyesnocancel('Lượt đi','Hiện đến lượt trắng? Chọn Không nếu đến lượt đen.',parent=self.root)
+                    answer=self.ask_turn_choice(board)
                     if answer is None:return False
                     turn=answer
             board.turn=turn
@@ -584,6 +619,39 @@ class App:
                         os.path.join(DATA_ROOT,'recognition.log'))
         return False
 
+
+    def read_board_fresh(self,image,preferred_orientation=True):
+        """Read the current position from a board crop, either orientation.
+
+        Beam search from the start/profile/current position runs first: it
+        knows the turn and rejects a mirrored reading, so a game a few
+        moves in (black at the bottom included) syncs exactly.  The strict
+        per-square reader covers positions too far from those starts; its
+        turn is then inferred from highlights or asked as Trắng/Đen.
+        Returns (board, orientation, known_turn) or None.
+        """
+        orientations=(preferred_orientation,not preferred_orientation)
+        starts=self.green_fallback_starts()
+        for orientation in orientations:
+            scores=self.checkmate_reader().scores(image,orientation)
+            board=beam_position_from_scores(scores,starts)
+            if board is not None:
+                logging.info('Fresh read by beam search orientation=%s: %s',
+                             orientation,board.fen())
+                return board,orientation,True
+        best=None
+        for orientation in orientations:
+            board=self.read_checkmate(image,orientation)
+            if board is None:continue
+            diag=getattr(self,'_checkmate_diagnostic',{}) or {}
+            quality=(diag.get('max_loss',1),-diag.get('min_margin',0))
+            if best is None or quality<best[0]:best=(quality,board,orientation)
+        if best is not None:
+            logging.info('Fresh read by strict reader orientation=%s: %s',
+                         best[2],best[1].fen())
+            return best[1],best[2],False
+        return None
+
     def accept_puzzle(self,area,image):
         if not is_green_board(image) or not board_visible(image):return False
         orientation=self.white.get()
@@ -700,8 +768,7 @@ class App:
             chosen=next((c for c in choices if c[1]==self.white.get()),None)
             if chosen is None:return False
         elif len(choices)>1 and abs(choices[0][0]-choices[1][0])<2:
-            self.root.deiconify()
-            answer=messagebox.askyesnocancel('Màu quân','Bạn cầm trắng ở dưới? Chọn Không nếu cầm đen.',parent=self.root)
+            answer=self.ask_color_choice('Màu quân','Quân ở phía dưới bàn cờ là quân nào?')
             if answer is None:return False
             chosen=next((c for c in choices if c[1]==answer),None)
             if chosen is None:return False
@@ -721,8 +788,7 @@ class App:
         else:
             if len(turns)==1:board.turn=turns[0]
             else:
-                self.root.deiconify()
-                answer=messagebox.askyesnocancel('Lượt đi','Thế cờ đã được đọc. Hiện đến lượt trắng? Chọn Không nếu đến lượt đen.',parent=self.root)
+                answer=self.ask_turn_choice(board)
                 if answer is None:return False
                 board.turn=answer
             messagebox.showinfo('Tiếp tục ván','Đã đọc thế cờ. Quyền nhập thành và bắt tốt qua đường chưa xác định sẽ được bỏ qua.',parent=self.root)
@@ -789,8 +855,7 @@ class App:
         if self.auto_color.get():
             bottom=infer_bottom(image)
             if bottom is None:
-                self.root.deiconify()
-                bottom=messagebox.askyesnocancel('Màu quân','Bạn cầm trắng ở dưới? Chọn Không nếu cầm đen.',parent=self.root)
+                bottom=self.ask_color_choice('Màu quân','Quân ở phía dưới bàn cờ là quân nào?')
                 if bottom is None:return False
             self.white.set(bottom)
         self.mode='moves'; self.move_history=history; self.board=board; self.area=area
@@ -889,11 +954,11 @@ class App:
 
     def begin_tracking(self):
         if self.running or self.detecting:return
-        if not self.manual_selection:self.auto_find(); return
-        if not self.area or (self.mode not in ('moves','checkmate') and not self.templates):self.auto_find(); return
-        if not self.engine: self.choose()
-        if not self.engine:return
-        self.start_tracking()
+        # Bắt đầu always re-reads the current position from the Phone Link
+        # window itself (hwnd capture, covered or not) instead of trusting
+        # a stale board/region from an earlier scan.
+        self.manual_selection=False
+        self.auto_find()
     def start_tracking(self):
         self.tracking_id+=1; self.running=True; self.last_candidate=None
         self.set_scan_problem()
@@ -934,39 +999,83 @@ class App:
         self.suggested_move=None; self.suggestion_fen=None; self.analyzed=None
         self.draw()
         self.tracking_id+=1; token=self.tracking_id
-        frames=self.phone_frames; area=self.area.copy(); orientation=self.orientation
+        frames=self.phone_frames; orientation=self.orientation
         def work():
+            fresh=None
             try:
-                if not frames:
-                    if not phone_window():raise RuntimeError('phone_missing')
-                    raise RuntimeError('Chưa có hình Phone Link.')
-                full=frames.frame()
-                ox,oy=frames.origin
-                box=locate_board(full); placement=None; new_area=None
-                if box:
-                    image=full.crop(box); placement=self.read_checkmate(image,orientation)
-                    if placement is not None:
-                        x,y,x2,y2=box
-                        new_area={'left':ox+x,'top':oy+y,'width':x2-x,'height':y2-y}
-                    elif board_visible(image):
-                        self.refresh_events.put((token,None,'board_unreadable')); return
-                candidate={'placement':placement,'image':image,'area':new_area} if placement is not None else None
+                # Capture the Phone Link window by hwnd: other windows (the
+                # suggestion HUD included) covering it do not matter, and a
+                # resized/moved/reopened window reconnects automatically.
+                target=phone_window()
+                if not target:raise RuntimeError('phone_missing')
+                active=frames
+                if active is None or getattr(active,'hwnd',None)!=target['hwnd']:
+                    fresh=WindowFrames(target); active=fresh
+                else:
+                    active.update_origin(target)
+                full=active.frame(); active.resized=False
+                box=locate_board(full)
+                if not box:
+                    if fresh:fresh.close()
+                    self.refresh_events.put((token,None,'board_missing')); return
+                image=full.crop(box)
+                found=self.read_board_fresh(image,orientation)
+                if found is None:
+                    if fresh:fresh.close()
+                    self.refresh_events.put((token,None,'board_unreadable')); return
+                placement,new_orientation,known_turn=found
+                x,y,x2,y2=box; ox,oy=active.origin
+                candidate={'placement':placement,'image':image,
+                           'area':{'left':ox+x,'top':oy+y,
+                                   'width':x2-x,'height':y2-y},
+                           'orientation':new_orientation,
+                           'known_turn':known_turn,'frames':fresh}
                 self.refresh_events.put((token,candidate,None))
-            except Exception as e:self.refresh_events.put((token,None,str(e)))
+            except Exception as e:
+                if fresh:fresh.close()
+                self.refresh_events.put((token,None,str(e)))
         threading.Thread(target=work,daemon=True).start()
 
     def receive_refresh(self):
         while True:
             try:token,candidate,error=self.refresh_events.get_nowait()
             except queue.Empty:break
-            if token!=self.tracking_id or not self.running:continue
+            if token!=self.tracking_id or not self.running:
+                if isinstance(candidate,dict) and candidate.get('frames'):
+                    candidate['frames'].close()
+                continue
             self.refreshing=False; self.sync_signature=None; self.sync_count=0
             try:
                 if candidate is not None and not error:
-                    self.receive_checkmate(candidate)
+                    if candidate.get('frames'):
+                        if self.phone_frames:self.phone_frames.close()
+                        self.phone_frames=candidate['frames']
+                        logging.info('Reconnected to Phone Link on refresh')
+                    orientation=candidate.get('orientation',self.orientation)
+                    # The colour at the bottom is a fact of the board; keep
+                    # the suggestion side in step with it.
+                    self.white.set(orientation)
+                    accepted=self.adopt_checkmate_board(
+                        candidate['area'],candidate['image'],
+                        candidate['placement'],orientation,
+                        known_turn=candidate.get('known_turn',False))
+                    self.refresh_metadata_pending=False
+                    if accepted:
+                        self.tracking_paused=False
+                        self.board_unavailable_since=None
+                        self.set_scan_problem()
+                        self.analyzed=None; self.draw(); self.update_history()
+                        if self.board.turn==self.orientation and not self.busy:
+                            self.analyze(self.board.copy())
+                        elif self.board.turn!=self.orientation:
+                            self.move.config(text='Chờ đối thủ')
+                            self.line.config(text='')
+                    else:
+                        self.tracking_paused=True
+                        self.set_scan_problem('board_unreadable')
                 else:
                     self.tracking_paused=True
-                    if error:self.set_scan_problem(error if error in ('phone_missing','board_unreadable') else 'capture_error',error)
+                    if error:self.set_scan_problem(error if error in ('phone_missing','board_missing','board_unreadable') else 'capture_error',error)
                     else:self.set_scan_problem('board_missing')
                 self.draw()
             except Exception:
@@ -1075,6 +1184,7 @@ class App:
         last_ocr=self.last_ocr
         grab=frames.crop if frames else self.capture
         def work():
+            nonlocal frames
             try:
                 if mode=='checkmate':
                     target=None
@@ -1083,7 +1193,12 @@ class App:
                         self.last_phone_check=time.monotonic()
                         if not target:raise RuntimeError('phone_missing')
                         if frames and getattr(frames,'hwnd',target['hwnd'])!=target['hwnd']:
-                            raise RuntimeError('Cửa sổ Phone Link đã thay đổi.')
+                            # Phone Link reopened as a new window: reconnect
+                            # to the new hwnd instead of stopping tracking.
+                            logging.info('Phone Link window changed; reconnecting')
+                            frames.close(); frames=None
+                        elif frames:
+                            frames.update_origin(target)
                     if frames is None:
                         fresh=WindowFrames(target)
                         try:
@@ -1101,6 +1216,22 @@ class App:
                             self.track_events.put((token,board.fen(),candidate,None)); return
                         except Exception:
                             fresh.close(); raise
+                    if frames is not None and getattr(frames,'resized',False):
+                        # Window resized: the old crop area is meaningless.
+                        # Relocate the board in the full Phone Link frame.
+                        frames.resized=False; self.last_relocate=time.monotonic()
+                        full=frames.frame(); box=locate_board(full)
+                        if not box:
+                            self.track_events.put((token,board.fen(),
+                                                   {'problem':'board_missing'},None)); return
+                        x,y,x2,y2=box; image=full.crop(box)
+                        placement=self.read_tracked_checkmate(image,orientation,board)
+                        new_area={'left':frames.origin[0]+x,'top':frames.origin[1]+y,
+                                  'width':x2-x,'height':y2-y}
+                        candidate=({'placement':placement,'image':image,'area':new_area}
+                                   if placement is not None else
+                                   {'problem':'board_unreadable','area':new_area})
+                        self.track_events.put((token,board.fen(),candidate,None)); return
                     image=grab(area)
                     placement=self.read_tracked_checkmate(image,orientation,board)
                     new_area=None

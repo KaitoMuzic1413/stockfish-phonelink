@@ -18,7 +18,7 @@ Không cần cài Python. Nếu Windows SmartScreen cảnh báo vì file chưa k
 
 ## Khi quét không được
 
-- Kiểm tra Phone Link đang mở Phone screen và không bị thu nhỏ/che hoàn toàn.
+- Kiểm tra Phone Link đang mở Phone screen và không bị thu nhỏ/đóng. Cửa sổ khác che lên vẫn quét được.
 - Xem log tại `%APPDATA%\StockfishPhoneLink\recognition.log` và gửi kèm khi báo lỗi.
 - Đảm bảo thư mục giải nén còn đủ `_internal`, `engine\stockfish`, `reference_opening.png`, `reference_checkmate.png`, `windows_ocr.ps1`.
 

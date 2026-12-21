@@ -59,6 +59,7 @@ class WindowFrames:
                 'hãy tải lại bản release đầy đủ.') from exc
         self.hwnd=target['hwnd']
         self.origin=(target['left'],target['top']); self.latest=None; self.size=None
+        self.resized=False; self.generation=0
         self.lock=threading.Lock(); self.ready=threading.Event(); self.closed=False
         self.capture=WindowsCapture(window_hwnd=target['hwnd'],cursor_capture=False,
                                    draw_border=False,minimum_update_interval=500)
@@ -67,7 +68,12 @@ class WindowFrames:
             with self.lock:
                 size=(frame.width,frame.height)
                 self.latest=Image.frombytes('RGB',size,frame.frame_buffer.tobytes(),'raw','BGRX')
-                if self.size is None:self.size=size
+                if self.size is not None and size!=self.size:
+                    # The user resized/moved Phone Link.  Keep capturing the
+                    # same hwnd (covered or not) and flag it so the app
+                    # relocates the board instead of demanding a restart.
+                    self.resized=True; self.generation+=1
+                self.size=size
             self.ready.set()
         @self.capture.event
         def on_closed():
@@ -78,8 +84,12 @@ class WindowFrames:
     def frame(self):
         with self.lock:
             if self.closed or self.latest is None:raise RuntimeError('Cửa sổ Phone Link đã đóng.')
-            if self.latest.size!=self.size:raise RuntimeError('Kích thước Phone Link đã đổi. Hãy bắt đầu lại.')
+            if self.latest.size!=self.size:
+                self.size=self.latest.size; self.resized=True; self.generation+=1
             return self.latest.copy()
+    def update_origin(self,target):
+        if target and target.get('hwnd')==getattr(self,'hwnd',None):
+            self.origin=(target['left'],target['top'])
     def crop(self,area):
         x,y=self.origin; left=area['left']-x; top=area['top']-y
         return self.frame().crop((left,top,left+area['width'],top+area['height']))

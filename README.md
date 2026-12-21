@@ -56,7 +56,7 @@ Hoặc bấm **Code > Download ZIP** trên GitHub rồi giải nén.
    - Lúc mới mở: nút **Bắt đầu** bấm được, nút **Dừng** bị mờ.
    - Sau khi bấm **Bắt đầu**: nút **Bắt đầu** bị mờ, nút **Dừng** sáng để bấm.
 6. Cửa sổ gợi ý nhỏ sẽ hiện nước đi Stockfish đề xuất.
-7. Dùng **Dừng** để dừng theo dõi, **Refresh thế cờ** để đọc lại thế cờ, **Reset bàn cờ** để đặt lại bàn trong ứng dụng.
+7. Dùng **Dừng** để dừng theo dõi, **Refresh thế cờ** để đọc lại thế cờ hiện tại trên Phone Link, **Reset bàn cờ** để đặt lại bàn trong ứng dụng. App chụp riêng cửa sổ Phone Link nên cửa sổ khác che lên vẫn nhận diện được (chỉ cần không thu nhỏ/đóng Phone Link); đổi kích thước cửa sổ app tự kết nối lại. Nếu ván đã đi vài nước mà chưa rõ lượt đi, app hỏi **Tới lượt quân nào?** với hai nút **Trắng**/**Đen**.
 
 ### Giải Puzzle
 
@@ -67,7 +67,7 @@ Hoặc bấm **Code > Download ZIP** trên GitHub rồi giải nén.
 
 ## Lưu ý
 
-- Nhận diện hình ảnh có thể sai khi bàn bị che, bị mờ, đổi bộ quân hoặc cửa sổ Phone Link bị che/thu nhỏ.
+- Nhận diện hình ảnh có thể sai khi bàn bị mờ, đổi bộ quân hoặc cửa sổ Phone Link bị thu nhỏ/đóng. Cửa sổ khác che lên Phone Link không ảnh hưởng vì app chụp riêng cửa sổ Phone Link.
 - Quyền nhập thành và bắt tốt qua đường có thể chưa xác định được khi đồng bộ giữa ván.
 - Hãy kiểm tra lại thế cờ trước khi dùng gợi ý. Chỉ dùng engine khi luật chơi/giải đấu cho phép.
 - Nhật ký và trạng thái cục bộ (`recognition.log`, `board_profile.*`, `move_session.json`, `.venv/`, `engine/`) được bỏ qua khỏi Git.
