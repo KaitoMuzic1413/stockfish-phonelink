@@ -64,11 +64,28 @@ SCAN_MESSAGES = {
 def scan_message(problem, detail=None):
     message=SCAN_MESSAGES.get(problem, SCAN_MESSAGES['capture_error'])
     if problem=='capture_error' and detail:
-        message+=' '+str(detail)[:160]
+        message+=' Chi tiết: '+str(detail)[:160]
     if problem in ('board_unreadable','board_no_profile',
-                   'board_pieces_uncertain','board_region_off'):
+                   'board_pieces_uncertain','board_region_off','capture_error'):
         message+=' Log: '+os.path.join(DATA_ROOT,'recognition.log')
     return message
+
+def friendly_error(error, action):
+    detail=str(error).strip()
+    if detail in SCAN_MESSAGES:
+        explanation=SCAN_MESSAGES[detail]
+    elif isinstance(error, PermissionError):
+        explanation='Windows không cấp quyền truy cập tệp hoặc cửa sổ cần dùng.'
+    elif isinstance(error, FileNotFoundError):
+        explanation='Không tìm thấy tệp cần thiết. Hãy giải nén đầy đủ thư mục phát hành.'
+    elif 'windows-capture' in detail.lower():
+        explanation='Thiếu thành phần chụp cửa sổ Phone Link trong bản ứng dụng.'
+    elif detail:
+        explanation='Chi tiết: '+detail[:240]
+    else:
+        explanation='Đã xảy ra lỗi không xác định.'
+    return (f'{action} không thành công. {explanation}\n'
+            f'Nhật ký chi tiết: {os.path.join(DATA_ROOT, "recognition.log")}')
 
 def puzzle_position(placement, side):
     """Build a puzzle position with the selected side to move."""
@@ -136,7 +153,10 @@ class App:
         def report_error(kind,value,trace):
             logging.error('Interface callback failed',exc_info=(kind,value,trace))
             root.deiconify()
-            self.status.config(text='Có lỗi nhận diện. Xem recognition.log hoặc chọn vùng thủ công.')
+            message=friendly_error(value,'Thao tác trong ứng dụng')
+            if hasattr(self,'status'):
+                self.status.config(text=message)
+            messagebox.showerror('Ứng dụng gặp lỗi',message,parent=root)
         root.report_callback_exception=report_error
         root.minsize(720,500)
         style=ttk.Style(root); style.theme_use('clam')
@@ -158,7 +178,8 @@ class App:
         style.map('Accent.TButton',background=[('active','#83e4c6')])
         self.board=chess.Board(); self.area=None; self.templates={}; self.running=False
         self.white= tk.BooleanVar(value=not own_black); self.orientation=not own_black; self.engine=None; self.events=queue.Queue(); self.busy=False; self.analyzed=None; self.pending=False
-        self.auto_color=tk.BooleanVar(value=True); self.auto_events=queue.Queue(); self.track_events=queue.Queue()
+        self.auto_color=tk.BooleanVar(value=True); self.color_mode=tk.StringVar(value='auto')
+        self.auto_events=queue.Queue(); self.track_events=queue.Queue()
         self.puzzle_mode=tk.BooleanVar(value=False); self.puzzle_active=False
         self.tracking_id=0; self.detecting=False; self.hud=None; self.viewer=None; self.screen_bounds=None; self.last_candidate=None
         self.template_orientation=self.orientation
@@ -202,11 +223,11 @@ class App:
         root.bind_all('<MouseWheel>',scroll_side,add='+')
         def label(text,style='Panel.TLabel',**kw):
             widget=ttk.Label(f,text=text,style=style,wraplength=300,**kw); widget.pack(anchor='w'); return widget
-        label('Quân của tôi','Section.TLabel')
+        label('Màu quân của tôi','Section.TLabel')
         colors=ttk.Frame(f,style='Panel.TFrame'); colors.pack(anchor='w',pady=(6,12))
-        ttk.Radiobutton(colors,text='Trắng',style='Panel.TRadiobutton',variable=self.white,value=1,command=self.change_side).pack(side='left',padx=(0,12))
-        ttk.Radiobutton(colors,text='Đen',style='Panel.TRadiobutton',variable=self.white,value=0,command=self.change_side).pack(side='left',padx=(0,12))
-        ttk.Checkbutton(colors,text='Auto',variable=self.auto_color).pack(side='left')
+        ttk.Radiobutton(colors,text='Trắng',style='Panel.TRadiobutton',variable=self.color_mode,value='white',command=self.change_color_mode).pack(side='left',padx=(0,8))
+        ttk.Radiobutton(colors,text='Đen',style='Panel.TRadiobutton',variable=self.color_mode,value='black',command=self.change_color_mode).pack(side='left',padx=(0,8))
+        ttk.Radiobutton(colors,text='Tự động',style='Panel.TRadiobutton',variable=self.color_mode,value='auto',command=self.change_color_mode).pack(side='left')
         ttk.Separator(f).pack(fill='x',pady=6)
         label('Nước gợi ý','Section.TLabel')
         self.move=label('—','Move.TLabel'); self.line=label('','Muted.TLabel')
@@ -293,17 +314,31 @@ class App:
             x=left+(i+.5)*size; y=top+(i+.5)*size
             for yy in (top-15,top+span+15):canvas.create_text(x,yy,text=files[i],font=coordfont,fill=self.muted)
             for xx in (left-15,left+span+15):canvas.create_text(xx,y,text=ranks[i],font=coordfont,fill=self.muted)
-    def change_side(self):
-        self.auto_color.set(False); self.tracking_id+=1
+    def change_color_mode(self):
+        mode=self.color_mode.get()
+        if mode not in ('white','black','auto'):
+            return
+        self.auto_color.set(mode=='auto')
+        if mode!='auto':
+            self.white.set(mode=='white')
+        self.tracking_id+=1
         self.stop_tracking(restore=False); self.manual_selection=False
         self.area=None; self.templates={}; self.orientation=self.white.get()
         self.analyzed=None; self.selected=None; self.move.config(text='—'); self.line.config(text=''); self.draw()
-        self.status.config(text='Đã đổi màu quân. Chọn lại vùng bàn cờ để theo dõi.')
+        choice={'white':'Trắng','black':'Đen','auto':'Tự động'}[mode]
+        self.status.config(text=f'Đã chọn {choice}. Bấm Bắt đầu để đồng bộ lại bàn cờ Phone Link.')
         if self.engine and not self.puzzle_active:self.analyze(self.board.copy())
+    def change_side(self):
+        self.color_mode.set('white' if self.white.get() else 'black')
+        self.change_color_mode()
     def change_mode(self):
         self.stop_tracking(restore=False)
         self.puzzle_active=self.puzzle_mode.get()
         self.auto_color.set(not self.puzzle_active)
+        if self.puzzle_active:
+            self.color_mode.set('white' if self.white.get() else 'black')
+        else:
+            self.color_mode.set('auto')
         self.manual_selection=False; self.area=None; self.templates={}
         self.analyzed=None; self.selected=None
         self.suggested_move=None; self.suggestion_fen=None
@@ -344,7 +379,21 @@ class App:
             options={'creationflags':subprocess.CREATE_NO_WINDOW} if os.name=='nt' else {}
             self.engine=chess.engine.SimpleEngine.popen_uci(path,timeout=10,**options); self.path=path
             self.status.config(text='Engine đã sẵn sàng')
-        except Exception as e: self.engine=None; messagebox.showerror('Stockfish',str(e))
+        except Exception as e:
+            self.engine=None
+            logging.exception('Could not start Stockfish')
+            self.notify_error('Stockfish',e,'Khởi động Stockfish')
+    def notify_error(self,title,error,action):
+        message=friendly_error(error,action)
+        logging.error('%s: %s',action,error)
+        if hasattr(self,'status'):
+            self.status.config(text=message)
+        messagebox.showerror(title,message,parent=getattr(self,'root',None))
+    def report_storage_error(self,action,error):
+        message=friendly_error(error,action)
+        logging.exception('%s',action)
+        if hasattr(self,'status'):
+            self.status.config(text=message)
     def choose(self):
         p=filedialog.askopenfilename(filetypes=[('Executable','*.exe')]);
         if p: self.load(p)
@@ -371,7 +420,9 @@ class App:
         try:
             image.save(os.path.join(DATA_ROOT,'board_profile.png'))
             self.save_session()
-        except OSError:pass
+        except OSError as exc:
+            logging.exception('Could not save board profile image')
+            self.status.config(text=friendly_error(exc,'Lưu mẫu nhận diện bàn cờ'))
         return True
     def update_history(self):
         self.history_label.config(text=f"Trắng  {self.last_moves[chess.WHITE]}\nĐen  {self.last_moves[chess.BLACK]}")
@@ -731,7 +782,8 @@ class App:
             with open(os.path.join(DATA_ROOT,'board_profile.json'),'w',encoding='utf-8') as f:
                 json.dump({'orientation':self.orientation,'template_orientation':self.template_orientation,
                            'template_fen':self.template_fen,'fen':self.board.fen()},f)
-        except OSError:pass
+        except OSError as exc:
+            self.report_storage_error('Lưu trạng thái bàn cờ',exc)
     def restore_position(self,area,image):
         """Resume a board using the piece set learned at the start of a previous game."""
         try:
@@ -742,7 +794,12 @@ class App:
                 samples=self.features(saved.convert('RGB'),template_orientation)
                 templates=self.remap_templates(samples,chess.Board(template_fen))
             previous=chess.Board(profile['fen'])
-        except (OSError,ValueError,KeyError):return False
+        except FileNotFoundError:
+            return False
+        except (OSError,ValueError,KeyError) as exc:
+            logging.exception('Could not restore board profile')
+            self.report_storage_error('Đọc mẫu bàn cờ đã lưu',exc)
+            return False
         choices=[]
         for orientation in (True,False):
             scores=self.square_scores(image,templates,orientation)
@@ -844,7 +901,10 @@ class App:
         if row[0]>1:
             try:
                 with open(os.path.join(DATA_ROOT,'move_session.json'),encoding='utf-8') as f:history=json.load(f)
-            except (OSError,ValueError):return False
+            except (OSError,ValueError) as exc:
+                logging.exception('Could not read move history')
+                self.report_storage_error('Đọc lịch sử nước đi',exc)
+                return False
         history=extend_history(row,history)
         if history is None:return False
         board=chess.Board(); last={chess.WHITE:'—',chess.BLACK:'—'}
@@ -872,12 +932,14 @@ class App:
             self.template_orientation=self.orientation; self.template_fen=board.fen()
             try:
                 image.save(os.path.join(DATA_ROOT,'board_profile.png')); self.save_session()
-            except OSError:pass
+            except OSError as exc:
+                self.report_storage_error('Lưu ảnh mẫu bàn cờ',exc)
         return True
     def save_moves(self):
         try:
             with open(os.path.join(DATA_ROOT,'move_session.json'),'w',encoding='utf-8') as f:json.dump(self.move_history,f)
-        except OSError:pass
+        except OSError as exc:
+            self.report_storage_error('Lưu lịch sử nước đi',exc)
     def select(self):
         self.stop_tracking(restore=False); self.root.iconify()
         self.root.after(800,self.select_visible)
@@ -1032,6 +1094,7 @@ class App:
                            'known_turn':known_turn,'frames':fresh}
                 self.refresh_events.put((token,candidate,None))
             except Exception as e:
+                logging.exception('Phone Link refresh failed')
                 if fresh:fresh.close()
                 self.refresh_events.put((token,None,str(e)))
         threading.Thread(target=work,daemon=True).start()
@@ -1054,7 +1117,8 @@ class App:
                     orientation=candidate.get('orientation',self.orientation)
                     # The colour at the bottom is a fact of the board; keep
                     # the suggestion side in step with it.
-                    self.white.set(orientation)
+                    if getattr(self,'auto_color',None) is None or self.auto_color.get():
+                        self.white.set(orientation)
                     accepted=self.adopt_checkmate_board(
                         candidate['area'],candidate['image'],
                         candidate['placement'],orientation,
@@ -1077,10 +1141,15 @@ class App:
                     self.tracking_paused=True
                     if error:self.set_scan_problem(error if error in ('phone_missing','board_missing','board_unreadable') else 'capture_error',error)
                     else:self.set_scan_problem('board_missing')
+                    if error:
+                        self.notify_error('Đồng bộ thế cờ',RuntimeError(error),
+                                          'Đồng bộ thế cờ Phone Link')
                 self.draw()
-            except Exception:
+            except Exception as exc:
                 self.tracking_paused=True
                 logging.exception('Refresh synchronization failed')
+                self.set_scan_problem('capture_error',str(exc))
+                self.notify_error('Đồng bộ thế cờ',exc,'Đồng bộ thế cờ Phone Link')
             finally:
                 self.scan_inflight=None; self.next_scan_at=0
     def place_main_beside_phone(self):
@@ -1260,7 +1329,9 @@ class App:
                     if updated and updated[:len(history)]==history:
                         candidate=[chess.Move.from_uci(m) for m in updated[len(history):]] or None
                 self.track_events.put((token,board.fen(),candidate,None))
-            except Exception as e:self.track_events.put((token,board.fen(),None,str(e)))
+            except Exception as e:
+                logging.exception('Phone Link tracking scan failed')
+                self.track_events.put((token,board.fen(),None,str(e)))
         try:threading.Thread(target=work,daemon=True).start()
         except Exception:
             self.scan_inflight=None
@@ -1478,6 +1549,8 @@ class App:
                 if (request_id==self.analysis_id and fen==self.board.fen()
                         and self.board.turn==self.white.get()):
                     self.move.config(text=m); self.line.config(text=line)
+                    if m=='Lỗi':
+                        self.status.config(text=friendly_error(line,'Phân tích bằng Stockfish'))
                     self.suggested_move=move; self.suggestion_fen=fen; self.draw()
                 if self.pending:
                     self.pending=False; self.analyze(self.board.copy())
@@ -1498,11 +1571,18 @@ class App:
             self.stop_tracking(restore=False); self.board=b; self.draw()
             if not self.engine:self.choose()
             self.analyze(b)
-        except Exception as e:messagebox.showerror('FEN',str(e))
+        except Exception as e:
+            logging.exception('Manual FEN analysis failed')
+            self.notify_error('FEN',e,'Phân tích FEN')
     def close(self):
         self.stop_tracking(restore=False)
-        if self.engine:self.engine.close()
-        self.root.destroy()
+        try:
+            if self.engine:self.engine.close()
+        except Exception as exc:
+            logging.exception('Could not shut down Stockfish')
+            self.notify_error('Stockfish',exc,'Đóng Stockfish')
+        finally:
+            self.root.destroy()
 if __name__=='__main__':
     import argparse
     parser=argparse.ArgumentParser(); parser.add_argument('--fen'); parser.add_argument('--black',action='store_true'); parser.add_argument('--auto',action='store_true'); args=parser.parse_args()
