@@ -4,9 +4,11 @@ import re
 import subprocess
 import tempfile
 import logging
+import sys
 from PIL import Image, ImageOps, ImageStat
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
+BUNDLE_ROOT = getattr(sys, '_MEIPASS', ROOT)
 
 
 def strip_box(board_box):
@@ -42,7 +44,11 @@ def read_row(image,debug=False,expected=None):
         path = os.path.join(folder, 'moves.png')
         gray.save(path)
         env = os.environ.copy(); env['STOCKFISH_OCR_IMAGE'] = path
-        with open(os.path.join(ROOT, 'windows_ocr.ps1'), encoding='utf-8') as f:
+        ocr_script = os.path.join(BUNDLE_ROOT, 'windows_ocr.ps1')
+        if not os.path.exists(ocr_script):
+            logging.warning('Missing windows_ocr.ps1 at %s', ocr_script)
+            return None
+        with open(ocr_script, encoding='utf-8') as f:
             script = f.read()
         try:
             result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script],

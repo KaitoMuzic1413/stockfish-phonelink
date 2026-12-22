@@ -16,7 +16,7 @@ def test_cancel_analysis():
             return Search()
     app=App.__new__(App)
     app.engine=Engine(); app.white=SimpleNamespace(get=lambda:True)
-    app.move=app.line=SimpleNamespace(config=lambda **kwargs:None)
+    app.move=app.line=SimpleNamespace(configure=lambda **kwargs:None)
     app.events=queue.Queue(); app.busy=False; app.pending=False
     app.orientation=True; app.analysis_id=0
     app.analyze(chess.Board())

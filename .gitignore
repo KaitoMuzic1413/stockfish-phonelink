@@ -9,3 +9,9 @@ board_profile.*
 move_session.json
 diagnostic_board.png
 .env
+build/
+dist/
+*.exe
+startup-error.log
+/PhoneLink-App/
+/PhoneLink-App-win64.zip

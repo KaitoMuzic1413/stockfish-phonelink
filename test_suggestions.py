@@ -4,7 +4,7 @@ from app import App, chess
 class Value:
     def __init__(self,value=None):self.value=value
     def get(self):return self.value
-    def config(self,**kwargs):self.value=kwargs.get('text')
+    def configure(self,**kwargs):self.value=kwargs.get('text')
 
 app=App.__new__(App)
 app.white=Value(True); app.move=Value(); app.line=Value(); app.events=queue.Queue()

@@ -37,8 +37,13 @@ from types import SimpleNamespace
 
 image=Image.open('reference_checkmate.png').convert('RGB')
 class Frames:
-    origin=(0,0)
+    origin=(0,0); hwnd=1; resized=False
     def frame(self):return image.copy()
+    def update_origin(self,target):pass
+    def close(self):pass
+import app as app_module
+app_module.phone_window=lambda:{'hwnd':1,'left':0,'top':0,
+                                'width':image.width,'height':image.height}
 class Root:
     def after(self,*args):pass
 app=App.__new__(App)
@@ -52,14 +57,18 @@ app.draw=lambda:None
 app.fen=SimpleNamespace(set=lambda value:None)
 app.update_history=lambda:None
 app.busy=True
+app.white=SimpleNamespace(set=lambda value:None,get=lambda:True)
+app.move=SimpleNamespace(configure=lambda **kw:None)
+app.line=SimpleNamespace(configure=lambda **kw:None)
+app.set_scan_problem=lambda *args:None
+app.analyze=lambda board:None
+app.cancel_analysis=lambda:None
 app.scan_inflight=None; app.next_scan_at=0
 app.refresh_position()
 event=app.refresh_events.get(timeout=10); app.refresh_events.put(event)
 app.receive_refresh()
-assert not app.refreshing and app.tracking_paused and event[1] is not None
-app.analyzed=app.board.fen()
-app.receive_checkmate(event[1])
-assert not app.tracking_paused
+# Refresh adopts the current Phone Link position immediately.
+assert not app.refreshing and not app.tracking_paused and event[1] is not None
 assert app.last_moves[chess.BLACK].startswith('Xe e2 lên e5')
 assert app.board.turn==chess.WHITE
 scans=[]
@@ -69,4 +78,4 @@ assert scans==[app.tracking_id,app.tracking_id]
 app.scan_inflight=app.tracking_id
 app.ensure_tracking()
 assert len(scans)==2
-print('Refresh reads a fresh frame and waits for confirmation: OK')
+print('Refresh reads a fresh frame and updates the board: OK')
