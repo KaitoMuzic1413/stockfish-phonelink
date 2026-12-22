@@ -1,117 +1,110 @@
-# Stockfish + Phone Link
+# Stockfish Phone Link
 
-Ứng dụng Windows dùng Stockfish để theo dõi và gợi ý nước đi cho bàn cờ đang hiển thị trong **Phone Link** (Phone screen / màn hình điện thoại phản chiếu trên Windows).
+Ứng dụng Windows theo dõi bàn cờ đang hiển thị trong **Microsoft Phone Link** (Phone screen — màn hình điện thoại phản chiếu trên Windows), nhận diện thế cờ và dùng **Stockfish** gợi ý nước đi.
 
-Ứng dụng có 2 phần:
-- **Cửa sổ chính**: `Stockfish • Phone Link` để chọn màu quân, bắt đầu/dừng theo dõi, refresh/reset, xem bàn cờ và phân tích FEN.
-- **Cửa sổ gợi ý nhỏ**: hiện nước đi Stockfish gợi ý khi đang theo dõi.
+App tự tìm cửa sổ Phone Link, tự quét bàn cờ và quân cờ trong đó. Cửa sổ khác che lên Phone Link vẫn quét được vì app chụp riêng cửa sổ Phone Link; chỉ cần Phone Link không bị đóng hoặc thu nhỏ xuống thanh tác vụ.
 
-## Điều kiện cần
+## Tính năng
 
-- **Windows 11** (khuyến nghị) có cài **Phone Link**.
-- Điện thoại Android đã liên kết với Phone Link và bật được tính năng **Phone screen** (phản chiếu màn hình điện thoại lên Windows).
-- Mở bàn cờ Checkmate!/bàn cờ trong Phone Link, cửa sổ Phone Link **không bị thu nhỏ** và bàn cờ phải nhìn rõ trên màn hình.
-- **Python 3.11+** (khuyến nghị Python 3.13) đã cài trên Windows và có lệnh `python` trong PATH.
-- Kết nối Internet cho lần chạy `Setup.cmd` đầu tiên (để cài thư viện Python và tải Stockfish).
+- Tự nhận diện bàn cờ và quân cờ trên Phone screen, kể cả khi cửa sổ Phone Link bị cửa sổ khác che.
+- Đồng bộ thế cờ đang chơi dở, không cần bắt đầu từ vị trí xuất phát. Nếu chưa rõ lượt đi, app hỏi **Tới lượt quân nào?** với hai nút **Trắng** / **Đen**.
+- Chọn màu quân của bạn: **Trắng**, **Đen** hoặc **Tự động**.
+- **Refresh thế cờ** đọc lại thế cờ hiện tại trên Phone Link bất cứ lúc nào.
+- Bàn cờ trong app có animation quân di chuyển; vua bị chiếu được đánh dấu, chiếu hết thì app báo bên thắng.
+- Cửa sổ gợi ý nhỏ hiện nước đi Stockfish đề xuất khi tới lượt bạn.
+- Phân tích FEN thủ công ngay trong app.
+- Tự hiệu chỉnh mẫu nhận diện khi gặp bộ quân/theme mới ở thế xuất phát.
 
-## Tải về
+## Yêu cầu
 
-### Cách 1: Tải từ GitHub Release (dành cho người dùng)
+- Windows 10/11 64-bit.
+- Microsoft Phone Link đã kết nối điện thoại Android và mở được **Phone screen**.
+- Bàn cờ hiển thị rõ trong Phone screen; cửa sổ Phone Link không bị thu nhỏ hoặc đóng.
 
-1. Vào trang **Releases** của repo GitHub.
-2. Tải file `StockfishPhoneLink-win64-exe.zip` ở phần **Assets**.
-3. Giải nén toàn bộ vào một thư mục, ví dụ `C:\Stockfish-PhoneLink`.
-4. Mở `StockfishPhoneLink.exe` trong thư mục đã giải nén. Bản này đã kèm Stockfish và tài nguyên, **không cần cài Python** hoặc chạy `Setup.cmd`.
-5. Nếu app không mở được, xem `startup-error.log` trong `%APPDATA%\StockfishPhoneLink`.
+Bản tải về **không cần cài Python** và không cần tải Stockfish riêng — engine đã đóng gói sẵn trong file zip.
 
-### Cách 2: Tải mã nguồn
+## Tải và chạy
+
+1. Vào trang [Releases](https://github.com/KaitoMuzic1413/stockfish-phonelink/releases), tải file `StockfishPhoneLink-win64-exe.zip` ở mục **Assets** của bản mới nhất.
+2. Giải nén **toàn bộ** file zip vào một thư mục riêng, ví dụ `C:\Stockfish-PhoneLink`. Đừng chạy trực tiếp trong file zip.
+3. Trong thư mục đã giải nén phải có đủ:
+   - `StockfishPhoneLink.exe`
+   - thư mục `_internal` (chứa Stockfish engine và tài nguyên nhận diện)
+   - `README.md`, `Copying.txt`, `AUTHORS`
+4. **Không tách `StockfishPhoneLink.exe` ra khỏi thư mục `_internal`** — thiếu `_internal` app sẽ không chạy được. Muốn tạo lối tắt thì tạo shortcut trỏ tới file exe, đừng copy mỗi file exe đi nơi khác.
+5. Mở Phone Link, vào **Phone screen**, mở bàn cờ trên điện thoại.
+6. Chạy `StockfishPhoneLink.exe`, chọn màu quân rồi bấm **Bắt đầu**.
+
+> Nếu Windows SmartScreen hiện cảnh báo “Windows protected your PC” vì file exe chưa ký số, bấm **More info → Run anyway** để chạy. Đây là cảnh báo thường gặp với ứng dụng cá nhân chưa mua chứng chỉ ký số. Chỉ chạy file tải từ trang Releases của repo này.
+
+### Kiểm tra checksum (không bắt buộc)
+
+Mỗi bản release kèm file `StockfishPhoneLink-win64-exe.zip.sha256`. Muốn kiểm tra file zip tải về nguyên vẹn, mở PowerShell trong thư mục chứa file zip và chạy:
 
 ```powershell
-git clone https://github.com/KaitoMuzic1413/stockfish-phonelink.git
-cd <repo>
+Get-FileHash .\StockfishPhoneLink-win64-exe.zip -Algorithm SHA256
 ```
 
-Hoặc bấm **Code > Download ZIP** trên GitHub rồi giải nén.
+So sánh chuỗi hash hiện ra với nội dung file `.sha256` tải kèm; trùng nhau là file nguyên vẹn.
 
-## Cài đặt và chạy trên Windows 11
-
-1. Cài Python từ https://www.python.org/downloads/windows/  
-   Khi cài, tick **Add python.exe to PATH**.
-2. Mở thư mục dự án/giải nén.
-3. **Cách nhanh (1 file):** double-click `StockfishPhoneLink.cmd`  
-   - Lần đầu sẽ tự chạy cài đặt (tạo `.venv`, cài thư viện, tải Stockfish nếu cần) rồi mở app.
-   - Các lần sau mở thẳng app.
-4. **Cách tách riêng (nếu muốn):** chạy `Setup.cmd` 1 lần, sau đó chạy `Start.cmd`.
-
-> `StockfishPhoneLink.cmd` / `Start.cmd` là launcher mã nguồn. Bản phát hành EXE có thể chạy trực tiếp, không cần Python.
 ## Cách dùng
 
-1. Mở **Phone Link** trên Windows 11 và mở **Phone screen**.
-2. Mở bàn cờ trên điện thoại sao cho bàn cờ hiển thị rõ trong cửa sổ Phone Link.
-3. Mở ứng dụng `Stockfish • Phone Link`.
-4. Chọn **Trắng**, **Đen** hoặc **Tự động** cho màu quân của bạn.
-5. Bấm **Bắt đầu**.
-   - Lúc mới mở: nút **Bắt đầu** bấm được, nút **Dừng** bị mờ.
-   - Sau khi bấm **Bắt đầu**: nút **Bắt đầu** bị mờ, nút **Dừng** sáng để bấm.
-6. Cửa sổ gợi ý nhỏ sẽ hiện nước đi Stockfish đề xuất. Dùng **Dừng** để dừng theo dõi, **Refresh thế cờ** để đọc lại thế cờ hiện tại trên Phone Link, **Reset bàn cờ** để đặt lại bàn trong ứng dụng. Khi bấm **Bắt đầu**, app tự tìm cửa sổ Phone screen; nếu cửa sổ đang thu nhỏ, app sẽ khôi phục rồi quét bàn cờ. App chụp riêng cửa sổ nên cửa sổ khác che lên không ảnh hưởng. Nếu thế cờ khác vị trí ban đầu, app hỏi **Tới lượt quân nào?**; sau đó đồng bộ và phân tích bằng Stockfish khi đến lượt bên bạn. Khi có nước đi mới, quân tương ứng di chuyển mượt trên bàn cờ trong app. Vua bị chiếu sẽ nhấp viền đỏ; khi chiếu hết, app báo bên thắng và ngừng đề xuất nước đi. Lỗi khi quét, đồng bộ hoặc phân tích sẽ hiện thông báo và được ghi vào `recognition.log` trong `%APPDATA%\StockfishPhoneLink`.
+1. Mở **Phone Link** trên Windows, mở **Phone screen** và đưa bàn cờ lên màn hình điện thoại.
+2. Mở `StockfishPhoneLink.exe`.
+3. Chọn **Trắng**, **Đen** hoặc **Tự động** cho màu quân của bạn.
+4. Bấm **Bắt đầu**. App tự tìm cửa sổ Phone Link, quét bàn cờ và đồng bộ thế cờ hiện tại. Nếu thế cờ đang chơi dở và chưa rõ lượt, app hỏi **Tới lượt quân nào?** — chọn **Trắng** hoặc **Đen**.
+5. Cửa sổ gợi ý nhỏ hiện nước đi Stockfish đề xuất khi tới lượt bạn.
+6. Các nút khác:
+   - **Refresh thế cờ**: đọc lại thế cờ hiện tại trên Phone Link (dùng khi app lệch thế hoặc vừa đi nước mới mà chưa cập nhật).
+   - **Reset bàn cờ**: đặt lại bàn trong app về vị trí xuất phát.
+   - **Dừng**: ngừng theo dõi.
+   - **Phân tích FEN**: dán FEN để Stockfish phân tích thủ công.
+
+## Khi quét không được
+
+- Kiểm tra Phone Link đang mở **Phone screen**, điện thoại đã mở khóa, bàn cờ hiển thị rõ và cửa sổ Phone Link không bị thu nhỏ/đóng. Cửa sổ khác che lên thì không sao.
+- Bấm **Refresh thế cờ** để app đọc lại từ đầu.
+- Nếu app báo chưa có mẫu nhận diện phù hợp (bộ quân/theme lạ), đưa bàn cờ về thế xuất phát đủ 32 quân rồi bấm **Bắt đầu** để app hiệu chỉnh mẫu.
+- Kiểm tra thư mục giải nén còn đủ `StockfishPhoneLink.exe` và `_internal`; nếu đã lỡ tách exe ra, giải nén lại file zip từ đầu.
+- Log nằm ở `%APPDATA%\StockfishPhoneLink`:
+  - `recognition.log` — nhật ký nhận diện/đồng bộ, gửi kèm khi báo lỗi quét.
+  - `startup-error.log` — lỗi khi app không mở được.
+  - `debug-board-crop.png` — ảnh vùng bàn cờ app chụp được khi quét thất bại (nếu có), gửi kèm giúp chẩn đoán nhanh hơn.
 
 ## Lưu ý
 
-- Nhận diện hình ảnh có thể sai khi bàn bị mờ, đổi bộ quân hoặc cửa sổ Phone Link bị thu nhỏ/đóng. Khi phát hiện theme mới, app có thể tự hiệu chỉnh nếu bàn ở thế xuất phát; không thể cam kết nhận diện mọi kiểu quân nếu chưa có dữ liệu kiểm thử. Cửa sổ khác che lên Phone Link không ảnh hưởng vì app chụp riêng cửa sổ Phone Link.
-- Quyền nhập thành và bắt tốt qua đường có thể chưa xác định được khi đồng bộ giữa ván.
-- Hãy kiểm tra lại thế cờ trước khi dùng gợi ý. Chỉ dùng engine khi luật chơi/giải đấu cho phép.
-- Nhật ký và trạng thái cục bộ (`recognition.log`, `board_profile.*`, `move_session.json`, `.venv/`, `engine/`) được bỏ qua khỏi Git.
+- Nhận diện bằng hình ảnh có thể sai khi bàn cờ mờ, quá nhỏ, đổi bộ quân/theme lạ hoặc Phone screen bị gián đoạn. Hãy kiểm tra lại thế cờ trong app trước khi dùng gợi ý.
+- Quyền nhập thành và bắt tốt qua đường có thể chưa xác định chính xác khi đồng bộ giữa ván.
+- Chỉ dùng engine khi luật chơi/giải đấu cho phép.
 
-## Đưa ứng dụng lên GitHub Release (để người dùng tải về và chạy)
+## Dành cho người phát triển
 
-### Chuẩn bị bản phát hành dạng `.zip` (đơn giản)
+Phần này chỉ dành cho ai muốn chạy từ mã nguồn hoặc tự đóng gói; người dùng tải bản release không cần làm theo.
 
-1. Đảm bảo code chạy ổn trên Windows 11.
-2. Tạo file nén chứa các file cần thiết (không kèm `.venv/`, `__pycache__/`, log, file trạng thái cá nhân):
-   - `app.py`, `board_locator.py`, `bootstrap.py`, `move_reader.py`, `phone_capture.py`, `piece_recognizer.py`
-   - `requirements.txt`, `README.md`
-   - `Setup.cmd`, `Start.cmd`, `bin/`, `.vscode/` (nếu muốn giữ lệnh `stockfish` trong VS Code)
-3. Đặt tên ví dụ: `Stockfish-PhoneLink-win64.zip`.
+### Chạy từ mã nguồn
 
-Tạo zip bằng PowerShell (chạy trong thư mục dự án):
+Cần Python 3.11+ (khuyến nghị 3.13) trên Windows, tick **Add python.exe to PATH** khi cài.
 
 ```powershell
-$items = @(
-  'app.py','board_locator.py','bootstrap.py','move_reader.py','phone_capture.py','piece_recognizer.py',
-  'requirements.txt','README.md','Setup.cmd','Start.cmd','bin','.vscode'
-)
-Compress-Archive -Path $items -DestinationPath .\Stockfish-PhoneLink-win64.zip -Force
+git clone https://github.com/KaitoMuzic1413/stockfish-phonelink.git
+cd stockfish-phonelink
 ```
 
-4. Đẩy code lên GitHub:
+Double-click `StockfishPhoneLink.cmd`: lần đầu tự tạo `.venv`, cài thư viện và tải Stockfish engine, các lần sau mở thẳng app. Hoặc chạy `Setup.cmd` một lần rồi `Start.cmd`.
 
-```powershell
-git add .
-git commit -m "Prepare release"
-git push origin main
-```
+### Tự đóng gói bản exe
 
-5. Tạo Release trên GitHub:
-   - Vào repo > **Releases** > **Draft a new release**.
-   - Chọn/tao tag, ví dụ `v1.0.0`.
-   - Title: `Stockfish PhoneLink v1.0.0`.
-   - Mô tả ngắn cách chạy (`Setup.cmd` rồi `Start.cmd`, cần Windows 11 + Phone Link).
-   - Kéo thả file `Stockfish-PhoneLink-win64.zip` vào phần **Assets**.
-   - Bấm **Publish release**.
-
-Người dùng sẽ tải `.zip` từ Release, giải nén, chạy `Setup.cmd` một lần rồi mở `Start.cmd`.
-
-### Đóng gói thư mục `.exe` hoàn chỉnh
-
-Trên Windows, sau khi môi trường đã được cài đặt và có Stockfish trong `engine\stockfish`, chạy:
+Sau khi đã cài môi trường và có engine trong `engine\stockfish`, chạy:
 
 ```powershell
 .\Build-Exe.ps1
 ```
 
-Build tạo `PhoneLink-App\` ngay tại root, gồm `StockfishPhoneLink.exe`, thư mục `_internal` chứa thư viện/engine/tài nguyên, hướng dẫn và thông báo giấy phép Stockfish; đồng thời tạo `PhoneLink-App-win64.zip` để tải lên Release. Người dùng giải nén toàn bộ ZIP rồi mở `PhoneLink-App\StockfishPhoneLink.exe`; giữ nguyên `_internal` cạnh EXE. Không cần cài Python hoặc tải Stockfish riêng. Script cũng cập nhật `dist\StockfishPhoneLink.exe` cũ sang cùng bản mới; hãy đóng bản `dist` đang chạy trước khi build lại.
+Script tạo thư mục `PhoneLink-App\` (gồm `StockfishPhoneLink.exe`, `_internal`, README và thông báo giấy phép Stockfish) cùng file `PhoneLink-App-win64.zip`. Đóng bản exe đang chạy trước khi build lại.
 
-## Giấy phép / thành phần bên thứ ba
+Bản phát hành chính thức được GitHub Actions tự build khi đẩy tag dạng `v*`: workflow `build-windows-exe` đóng gói `StockfishPhoneLink-win64-exe.zip` kèm file `.sha256` và đăng lên trang Releases.
 
-- Stockfish được tải từ bản phát hành chính thức: https://github.com/official-stockfish/Stockfish
-- Giấy phép Stockfish đi kèm trong `engine/stockfish/Copying.txt` sau khi chạy Setup.
+## Giấy phép
+
+- Stockfish đi kèm trong gói tải về theo giấy phép GPL; xem `Copying.txt` và `AUTHORS` trong thư mục giải nén.
+- Nguồn Stockfish: https://github.com/official-stockfish/Stockfish
