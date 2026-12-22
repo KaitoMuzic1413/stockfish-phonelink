@@ -50,15 +50,14 @@ Hoặc bấm **Code > Download ZIP** trên GitHub rồi giải nén.
 2. Mở bàn cờ trên điện thoại sao cho bàn cờ hiển thị rõ trong cửa sổ Phone Link.
 3. Mở ứng dụng `Stockfish • Phone Link`.
 4. Chọn **Trắng**, **Đen** hoặc **Tự động** cho màu quân của bạn.
-5. Nếu dùng theme/bộ quân mới, bấm **Thêm ảnh mẫu bàn cờ** và chọn ảnh capture rõ nét ở thế xuất phát, đủ 32 quân. App tự tìm khung bàn trong ảnh; ảnh mẫu mới sẽ thay ảnh mẫu đang lưu.
-6. Bấm **Bắt đầu**.
+5. Bấm **Bắt đầu**.
    - Lúc mới mở: nút **Bắt đầu** bấm được, nút **Dừng** bị mờ.
    - Sau khi bấm **Bắt đầu**: nút **Bắt đầu** bị mờ, nút **Dừng** sáng để bấm.
-7. Cửa sổ gợi ý nhỏ sẽ hiện nước đi Stockfish đề xuất. Dùng **Dừng** để dừng theo dõi, **Refresh thế cờ** để đọc lại thế cờ hiện tại trên Phone Link, **Reset bàn cờ** để đặt lại bàn trong ứng dụng. Khi bấm **Bắt đầu**, app tự tìm cửa sổ Phone screen; nếu cửa sổ đang thu nhỏ, app sẽ khôi phục rồi quét bàn cờ. App chụp riêng cửa sổ nên cửa sổ khác che lên không ảnh hưởng. Nếu thế cờ khác vị trí ban đầu, app hỏi **Tới lượt quân nào?**; sau đó đồng bộ và phân tích bằng Stockfish khi đến lượt bên bạn. Khi có nước đi mới, quân tương ứng di chuyển mượt trên bàn cờ trong app. Vua bị chiếu sẽ nhấp viền đỏ; khi chiếu hết, app báo bên thắng và ngừng đề xuất nước đi. Lỗi khi quét, đồng bộ hoặc phân tích sẽ hiện thông báo và được ghi vào `recognition.log` trong `%APPDATA%\StockfishPhoneLink`.
+6. Cửa sổ gợi ý nhỏ sẽ hiện nước đi Stockfish đề xuất. Dùng **Dừng** để dừng theo dõi, **Refresh thế cờ** để đọc lại thế cờ hiện tại trên Phone Link, **Reset bàn cờ** để đặt lại bàn trong ứng dụng. Khi bấm **Bắt đầu**, app tự tìm cửa sổ Phone screen; nếu cửa sổ đang thu nhỏ, app sẽ khôi phục rồi quét bàn cờ. App chụp riêng cửa sổ nên cửa sổ khác che lên không ảnh hưởng. Nếu thế cờ khác vị trí ban đầu, app hỏi **Tới lượt quân nào?**; sau đó đồng bộ và phân tích bằng Stockfish khi đến lượt bên bạn. Khi có nước đi mới, quân tương ứng di chuyển mượt trên bàn cờ trong app. Vua bị chiếu sẽ nhấp viền đỏ; khi chiếu hết, app báo bên thắng và ngừng đề xuất nước đi. Lỗi khi quét, đồng bộ hoặc phân tích sẽ hiện thông báo và được ghi vào `recognition.log` trong `%APPDATA%\StockfishPhoneLink`.
 
 ## Lưu ý
 
-- Nhận diện hình ảnh có thể sai khi bàn bị mờ, đổi bộ quân hoặc cửa sổ Phone Link bị thu nhỏ/đóng. Theme đổi màu ô có thể được học khi bàn ở thế xuất phát; bộ quân/kiểu đồ họa khác cũng cần học từ thế xuất phát hoặc ảnh mẫu. Không thể cam kết nhận diện mọi kiểu quân nếu chưa có dữ liệu kiểm thử. Cửa sổ khác che lên Phone Link không ảnh hưởng vì app chụp riêng cửa sổ Phone Link.
+- Nhận diện hình ảnh có thể sai khi bàn bị mờ, đổi bộ quân hoặc cửa sổ Phone Link bị thu nhỏ/đóng. Khi phát hiện theme mới, app có thể tự hiệu chỉnh nếu bàn ở thế xuất phát; không thể cam kết nhận diện mọi kiểu quân nếu chưa có dữ liệu kiểm thử. Cửa sổ khác che lên Phone Link không ảnh hưởng vì app chụp riêng cửa sổ Phone Link.
 - Quyền nhập thành và bắt tốt qua đường có thể chưa xác định được khi đồng bộ giữa ván.
 - Hãy kiểm tra lại thế cờ trước khi dùng gợi ý. Chỉ dùng engine khi luật chơi/giải đấu cho phép.
 - Nhật ký và trạng thái cục bộ (`recognition.log`, `board_profile.*`, `move_session.json`, `.venv/`, `engine/`) được bỏ qua khỏi Git.

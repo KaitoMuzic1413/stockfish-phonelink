@@ -141,7 +141,7 @@ def test_missing_reference_is_reported():
 
 def test_scan_messages_distinguish_reasons():
     assert 'Mở khóa điện thoại' in scan_message('board_missing')
-    assert 'Thêm ảnh mẫu bàn cờ' in scan_message('board_no_profile')
+    assert 'thế xuất phát' in scan_message('board_no_profile')
     assert 'chưa khớp đủ chắc' in scan_message('board_pieces_uncertain')
     assert 'Không căn được khung' in scan_message('board_region_off')
     for problem in ('board_no_profile', 'board_pieces_uncertain', 'board_region_off'):

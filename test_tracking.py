@@ -1,8 +1,4 @@
-import json
 import sys
-import tempfile
-from pathlib import Path
-from types import SimpleNamespace
 sys.path.insert(0,'vendor')
 import app as app_module
 from app import App, chess
@@ -56,31 +52,3 @@ for palette in (('#d9e8f5','#527899'),('#eee9dc','#77716a'),
     target=app.board.copy(); target.push_uci('e2e4')
     assert app.match(render(target,palette=palette))==[chess.Move.from_uci('e2e4')]
 print('Theme color calibration: OK')
-
-with tempfile.TemporaryDirectory() as temp:
-    sample_path=Path(temp)/'theme-sample.png'
-    render(chess.Board(),palette=('#d9e8f5','#527899')).save(sample_path)
-    old_data_root=app_module.DATA_ROOT
-    old_open_dialog=app_module.filedialog.askopenfilename
-    old_locator=app_module.locate_board
-    try:
-        app_module.DATA_ROOT=temp
-        app_module.filedialog.askopenfilename=lambda **kwargs:str(sample_path)
-        app_module.locate_board=lambda image:None
-        status={}
-        app=App.__new__(App)
-        app.root=object(); app.running=False; app.detecting=False
-        app.board=chess.Board(); app.orientation=True
-        app.template_orientation=True; app.template_fen=chess.STARTING_FEN
-        app.status=SimpleNamespace(configure=lambda **kwargs:status.update(kwargs))
-        app.add_theme_sample()
-        profile=json.loads((Path(temp)/'board_profile.json').read_text())
-        assert profile['template_fen']==chess.STARTING_FEN
-        assert profile['template_orientation'] is True
-        assert len(app.templates)==64
-        assert 'Đã thêm ảnh mẫu' in status['text']
-    finally:
-        app_module.DATA_ROOT=old_data_root
-        app_module.filedialog.askopenfilename=old_open_dialog
-        app_module.locate_board=old_locator
-print('Theme sample import: OK')

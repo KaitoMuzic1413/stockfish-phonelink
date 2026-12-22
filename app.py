@@ -52,10 +52,10 @@ SCAN_MESSAGES = {
     'phone_missing': 'Không thấy cửa sổ Phone Link. Mở Phone screen trong ứng dụng Phone Link rồi thử lại.',
     'board_missing': 'Không thấy bàn cờ trên Phone screen. Mở khóa điện thoại và đưa bàn cờ lên; nếu vừa bấm Bắt đầu, hãy thử lại sau đó.',
     'board_unreadable': 'Thấy bàn cờ nhưng chưa đọc được thế cờ. Đang thử lại.',
-    'board_no_profile': 'Thấy bàn cờ nhưng chưa có mẫu nhận diện phù hợp. Mở bàn ở thế xuất phát '
-                        'hoặc bấm “Thêm ảnh mẫu bàn cờ” để nạp ảnh capture ở thế xuất phát.',
+    'board_no_profile': 'Thấy bàn cờ nhưng chưa có mẫu nhận diện phù hợp. Hãy đưa bàn cờ về '
+                        'thế xuất phát, đủ 32 quân rồi bấm Bắt đầu để hiệu chỉnh.',
     'board_pieces_uncertain': 'Thấy bàn cờ nhưng một số quân chưa khớp đủ chắc để chốt thế cờ. '
-                              'Phóng to cửa sổ Phone Link cho bàn rõ hơn, hoặc thêm ảnh mẫu theme ở thế xuất phát.',
+                              'Phóng to cửa sổ Phone Link hoặc đưa bàn cờ về thế xuất phát để hiệu chỉnh.',
     'board_region_off': 'Không căn được khung bàn cờ. Hãy để toàn bộ bàn hiển thị rõ trong Phone Link rồi thử lại.',
     'capture_error': 'Lỗi đọc hình Phone Link. Đang kết nối lại.',
     'board_checking': 'Đang xác nhận vị trí bàn cờ…',
@@ -250,15 +250,10 @@ class App:
         ctk.CTkFrame(f,height=1,corner_radius=20,fg_color='#354452').pack(
             fill='x',pady=6)
         label('Theo dõi Phone Link','Section.TLabel')
-        label('Ảnh mẫu cần bàn ở thế xuất phát, đủ 32 quân.','Muted.TLabel').pack_configure(pady=(3,6))
         button_style=dict(
             height=40,corner_radius=20,fg_color='#344351',
             hover_color='#435869',text_color=self.text,
             font=('Segoe UI',10))
-        self.theme_button=ctk.CTkButton(
-            f,text='Thêm ảnh mẫu bàn cờ',command=self.add_theme_sample,
-            **button_style)
-        self.theme_button.pack(fill='x',pady=3)
         self.start_button=ctk.CTkButton(
             f,text='Bắt đầu',command=self.begin_tracking,height=40,
             corner_radius=20,fg_color=self.accent,hover_color='#83e4c6',
@@ -527,68 +522,6 @@ class App:
             logging.exception('Could not save board profile image')
             self.status.configure(text=friendly_error(exc,'Lưu mẫu nhận diện bàn cờ'))
         return True
-
-    def add_theme_sample(self):
-        if self.running or self.detecting:
-            messagebox.showwarning('Ảnh mẫu bàn cờ',
-                                   'Dừng theo dõi trước khi thêm ảnh mẫu.',
-                                   parent=self.root)
-            return
-        path=filedialog.askopenfilename(
-            title='Chọn ảnh capture bàn cờ ở thế xuất phát',
-            filetypes=[('Ảnh bàn cờ','*.png *.jpg *.jpeg *.bmp *.webp'),
-                       ('Tất cả tệp','*.*')],
-            parent=self.root)
-        if not path:return
-        try:
-            with Image.open(path) as source:image=source.convert('RGB')
-        except OSError as exc:
-            self.notify_error('Ảnh mẫu bàn cờ',exc,'Đọc ảnh capture')
-            return
-        box=locate_board(image)
-        if box:
-            image=image.crop(box)
-        elif image.width!=image.height:
-            messagebox.showwarning(
-                'Ảnh mẫu bàn cờ',
-                'Không tìm thấy bàn cờ. Chọn ảnh capture đã cắt vuông quanh bàn.',
-                parent=self.root)
-            return
-        if image.width<256 or image.height<256:
-            messagebox.showwarning(
-                'Ảnh mẫu bàn cờ','Ảnh bàn cờ cần có kích thước tối thiểu 256 × 256 px.',
-                parent=self.root)
-            return
-        is_start,orientation=inspect_start(image)
-        if not is_start:
-            messagebox.showwarning(
-                'Ảnh mẫu bàn cờ',
-                'Đặt bàn cờ ở thế xuất phát, đủ 32 quân, rồi chụp lại ảnh mẫu.',
-                parent=self.root)
-            return
-        if orientation is None:
-            orientation=self.ask_color_choice(
-                'Màu quân','Quân Trắng ở phía dưới bàn cờ?')
-            if orientation is None:return
-        samples=self.features(image,orientation)
-        profile_image=os.path.join(DATA_ROOT,'board_profile.png')
-        if os.path.exists(profile_image) and not messagebox.askyesno(
-                'Thay ảnh mẫu bàn cờ',
-                'Ảnh capture mới sẽ thay thế ảnh mẫu theme đang lưu.',
-                parent=self.root):
-            return
-        try:
-            image.save(profile_image)
-        except OSError as exc:
-            logging.exception('Could not save board theme sample')
-            self.status.configure(text=friendly_error(exc,'Lưu ảnh mẫu bàn cờ'))
-            return
-        self.template_orientation=orientation
-        self.template_fen=chess.STARTING_FEN
-        self.templates=self.remap_templates(samples,chess.Board())
-        self._score_cache=None
-        self.status.configure(text='Đã thêm ảnh mẫu bàn cờ. Bắt đầu sẽ dùng mẫu này để nhận diện theme.')
-        self.save_session()
 
     def update_history(self):
         self.history_label.configure(text=f"Trắng  {self.last_moves[chess.WHITE]}\nĐen  {self.last_moves[chess.BLACK]}")
@@ -1156,7 +1089,7 @@ class App:
             try:
                 image.save(os.path.join(DATA_ROOT,'board_profile.png')); self.save_session()
             except OSError as exc:
-                self.report_storage_error('Lưu ảnh mẫu bàn cờ',exc)
+                self.report_storage_error('Lưu mẫu nhận diện bàn cờ',exc)
         return True
     def save_moves(self):
         try:
@@ -1236,8 +1169,6 @@ class App:
         busy=self.running or self.detecting
         self.start_button.configure(text='Bắt đầu',state='disabled' if busy else 'normal')
         self.stop_button.configure(state='normal' if busy else 'disabled')
-        if hasattr(self,'theme_button'):
-            self.theme_button.configure(state='disabled' if busy else 'normal')
 
     def begin_tracking(self):
         if self.running or self.detecting:return
