@@ -1,12 +1,15 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+from PyInstaller.utils.hooks import collect_all
+
+ctk_datas, ctk_binaries, ctk_hiddenimports = collect_all('customtkinter')
 
 a = Analysis(
     ['app.py'],
     pathex=[],
-    binaries=[],
-    datas=[('engine/stockfish', 'engine/stockfish'), ('windows_ocr.ps1', '.'), ('reference_opening.png', '.'), ('reference_checkmate.png', '.')],
-    hiddenimports=[],
+    binaries=ctk_binaries,
+    datas=[('D:/chessAI/Stockfish-PhoneLink/engine/stockfish', 'engine/stockfish'), ('D:/chessAI/Stockfish-PhoneLink/windows_ocr.ps1', '.'), ('D:/chessAI/Stockfish-PhoneLink/reference_opening.png', '.'), ('D:/chessAI/Stockfish-PhoneLink/reference_checkmate.png', '.')] + ctk_datas,
+    hiddenimports=ctk_hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

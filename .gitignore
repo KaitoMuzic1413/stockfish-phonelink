@@ -13,3 +13,5 @@ build/
 dist/
 *.exe
 startup-error.log
+/PhoneLink-App/
+/PhoneLink-App-win64.zip

@@ -21,7 +21,7 @@
 1. Vào trang **Releases** của repo GitHub.
 2. Tải file `StockfishPhoneLink-win64-exe.zip` ở phần **Assets**.
 3. Giải nén toàn bộ vào một thư mục, ví dụ `C:\Stockfish-PhoneLink`.
-4. Mở `StockfishPhoneLink.exe` trong thư mục đã giải nén. Bản này đã kèm Stockfish và tài nguyên, **không cần cài Python**, không cần chạy `Setup.cmd`. Không đổi tên/xóa thư mục `stockfish` đi kèm.
+4. Mở `StockfishPhoneLink.exe` trong thư mục đã giải nén. Bản này đã kèm Stockfish và tài nguyên, **không cần cài Python** hoặc chạy `Setup.cmd`.
 5. Nếu app không mở được, xem `startup-error.log` trong `%APPDATA%\StockfishPhoneLink`.
 
 ### Cách 2: Tải mã nguồn
@@ -43,31 +43,22 @@ Hoặc bấm **Code > Download ZIP** trên GitHub rồi giải nén.
    - Các lần sau mở thẳng app.
 4. **Cách tách riêng (nếu muốn):** chạy `Setup.cmd` 1 lần, sau đó chạy `Start.cmd`.
 
-> `StockfishPhoneLink.cmd` / `Start.cmd` là file chạy (launcher), không phải file `.exe`. Muốn có file `.exe` đơn, xem mục "Đóng gói file .exe".
+> `StockfishPhoneLink.cmd` / `Start.cmd` là launcher mã nguồn. Bản phát hành EXE có thể chạy trực tiếp, không cần Python.
 ## Cách dùng
 
 1. Mở **Phone Link** trên Windows 11 và mở **Phone screen**.
 2. Mở bàn cờ trên điện thoại sao cho bàn cờ hiển thị rõ trong cửa sổ Phone Link.
 3. Mở ứng dụng `Stockfish • Phone Link`.
-4. Chọn quân của bạn:
-   - **Trắng / Đen**: chọn thủ công.
-   - **Auto**: tự nhận màu quân ở dưới.
-5. Bấm **Bắt đầu**.
+4. Chọn **Trắng**, **Đen** hoặc **Tự động** cho màu quân của bạn.
+5. Nếu dùng theme/bộ quân mới, bấm **Thêm ảnh mẫu bàn cờ** và chọn ảnh capture rõ nét ở thế xuất phát, đủ 32 quân. App tự tìm khung bàn trong ảnh; ảnh mẫu mới sẽ thay ảnh mẫu đang lưu.
+6. Bấm **Bắt đầu**.
    - Lúc mới mở: nút **Bắt đầu** bấm được, nút **Dừng** bị mờ.
    - Sau khi bấm **Bắt đầu**: nút **Bắt đầu** bị mờ, nút **Dừng** sáng để bấm.
-6. Cửa sổ gợi ý nhỏ sẽ hiện nước đi Stockfish đề xuất.
-7. Dùng **Dừng** để dừng theo dõi, **Refresh thế cờ** để đọc lại thế cờ hiện tại trên Phone Link, **Reset bàn cờ** để đặt lại bàn trong ứng dụng. App chụp riêng cửa sổ Phone Link nên cửa sổ khác che lên vẫn nhận diện được (chỉ cần không thu nhỏ/đóng Phone Link); đổi kích thước cửa sổ app tự kết nối lại. Nếu ván đã đi vài nước mà chưa rõ lượt đi, app hỏi **Tới lượt quân nào?** với hai nút **Trắng**/**Đen**.
-
-### Giải Puzzle
-
-1. Bật **Chế độ Puzzle**.
-2. Chọn màu quân ở dưới bàn Phone Link (bên đó được coi là bên đi trước khi mở bài mới).
-3. Mở bài tập trong Phone Link rồi bấm **Bắt đầu**.
-4. Stockfish sẽ hiển thị nước gợi ý và một vài nước tiếp diễn.
+7. Cửa sổ gợi ý nhỏ sẽ hiện nước đi Stockfish đề xuất. Dùng **Dừng** để dừng theo dõi, **Refresh thế cờ** để đọc lại thế cờ hiện tại trên Phone Link, **Reset bàn cờ** để đặt lại bàn trong ứng dụng. Khi bấm **Bắt đầu**, app tự tìm cửa sổ Phone screen; nếu cửa sổ đang thu nhỏ, app sẽ khôi phục rồi quét bàn cờ. App chụp riêng cửa sổ nên cửa sổ khác che lên không ảnh hưởng. Nếu thế cờ khác vị trí ban đầu, app hỏi **Tới lượt quân nào?**; sau đó đồng bộ và phân tích bằng Stockfish khi đến lượt bên bạn. Khi có nước đi mới, quân tương ứng di chuyển mượt trên bàn cờ trong app. Vua bị chiếu sẽ nhấp viền đỏ; khi chiếu hết, app báo bên thắng và ngừng đề xuất nước đi. Lỗi khi quét, đồng bộ hoặc phân tích sẽ hiện thông báo và được ghi vào `recognition.log` trong `%APPDATA%\StockfishPhoneLink`.
 
 ## Lưu ý
 
-- Nhận diện hình ảnh có thể sai khi bàn bị mờ, đổi bộ quân hoặc cửa sổ Phone Link bị thu nhỏ/đóng. Cửa sổ khác che lên Phone Link không ảnh hưởng vì app chụp riêng cửa sổ Phone Link.
+- Nhận diện hình ảnh có thể sai khi bàn bị mờ, đổi bộ quân hoặc cửa sổ Phone Link bị thu nhỏ/đóng. Theme đổi màu ô có thể được học khi bàn ở thế xuất phát; bộ quân/kiểu đồ họa khác cũng cần học từ thế xuất phát hoặc ảnh mẫu. Không thể cam kết nhận diện mọi kiểu quân nếu chưa có dữ liệu kiểm thử. Cửa sổ khác che lên Phone Link không ảnh hưởng vì app chụp riêng cửa sổ Phone Link.
 - Quyền nhập thành và bắt tốt qua đường có thể chưa xác định được khi đồng bộ giữa ván.
 - Hãy kiểm tra lại thế cờ trước khi dùng gợi ý. Chỉ dùng engine khi luật chơi/giải đấu cho phép.
 - Nhật ký và trạng thái cục bộ (`recognition.log`, `board_profile.*`, `move_session.json`, `.venv/`, `engine/`) được bỏ qua khỏi Git.
@@ -111,23 +102,15 @@ git push origin main
 
 Người dùng sẽ tải `.zip` từ Release, giải nén, chạy `Setup.cmd` một lần rồi mở `Start.cmd`.
 
-### (Tuỳ chọn) Đóng gói thành file `.exe` để người dùng mở trực tiếp
+### Đóng gói thư mục `.exe` hoàn chỉnh
 
-Nếu muốn người dùng “mở file application để chạy” đúng kiểu ứng dụng `.exe`, có thể đóng gói bằng PyInstaller trên Windows:
+Trên Windows, sau khi môi trường đã được cài đặt và có Stockfish trong `engine\stockfish`, chạy:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install pyinstaller
-.\.venv\Scripts\python.exe -m PyInstaller --noconsole --onefile --name StockfishPhoneLink app.py
+.\Build-Exe.ps1
 ```
 
-Sau khi build, file sẽ nằm ở `dist\StockfishPhoneLink.exe`.
-
-Khi phát hành bản `.exe`, nên đóng gói kèm:
-- `StockfishPhoneLink.exe`
-- thư mục `engine\stockfish\` (hoặc hướng dẫn chạy Setup để tải Stockfish)
-- các file cần thiết khác nếu app phụ thuộc đường dẫn local
-
-Kiểm tra chạy file `.exe` trên máy Windows 11 sạch (không có môi trường dev) trước khi upload lên GitHub Release.
+Build tạo `PhoneLink-App\` ngay tại root, gồm `StockfishPhoneLink.exe`, thư mục `_internal` chứa thư viện/engine/tài nguyên, hướng dẫn và thông báo giấy phép Stockfish; đồng thời tạo `PhoneLink-App-win64.zip` để tải lên Release. Người dùng giải nén toàn bộ ZIP rồi mở `PhoneLink-App\StockfishPhoneLink.exe`; giữ nguyên `_internal` cạnh EXE. Không cần cài Python hoặc tải Stockfish riêng. Script cũng cập nhật `dist\StockfishPhoneLink.exe` cũ sang cùng bản mới; hãy đóng bản `dist` đang chạy trước khi build lại.
 
 ## Giấy phép / thành phần bên thứ ba
 

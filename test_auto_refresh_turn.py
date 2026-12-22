@@ -63,7 +63,7 @@ def test_capture_is_by_hwnd_not_screen():
     assert 'frames.frame()' in refresh or 'active.frame()' in refresh
     assert 'self.capture(' not in refresh
     assert 'askyesnocancel' not in app_src
-    assert "text='Trắng'" in app_src and "text='Đen'" in app_src
+    assert "('Trắng',True)" in app_src and "('Đen',False)" in app_src
     assert 'Tới lượt quân nào?' in app_src
 
 
@@ -140,8 +140,8 @@ def test_refresh_updates_stale_start_position():
     app.suggestion_fen = app.board.fen()
     app.cancel_analysis = lambda: None
     app.set_scan_problem = lambda *a: None
-    app.move = SimpleNamespace(config=lambda **kw: None)
-    app.line = SimpleNamespace(config=lambda **kw: None)
+    app.move = SimpleNamespace(configure=lambda **kw: None)
+    app.line = SimpleNamespace(configure=lambda **kw: None)
     analyzed = []
     app.analyze = lambda board: analyzed.append(board.fen())
     app.read_board_fresh = lambda image, orientation: (target.copy(), False, True)
@@ -162,21 +162,63 @@ def test_refresh_updates_stale_start_position():
     assert analyzed and analyzed[0] == target.fen()
 
 
-def test_turn_asked_as_white_or_black_and_remembered():
+def test_non_start_position_always_asks_turn_even_when_reader_knows_it():
     app = bare_app()
     placement = queen_pawn_target()
-    placement.turn = chess.WHITE  # strict reader does not know the turn
+    placement.turn = chess.WHITE
     asks = []
     app.ask_color_choice = lambda title, question: asks.append(question) or False
     area = {'left': 0, 'top': 0, 'width': 495, 'height': 495}
     image = Image.new('RGB', (495, 495))
-    # No highlight evidence -> must ask, and Đen means black to move.
-    assert app.adopt_checkmate_board(area, image, placement.copy(), False)
+    # Even a known beam-search turn must be confirmed for a non-start position.
+    assert app.adopt_checkmate_board(
+        area, image, placement.copy(), False, known_turn=True, ask_turn=True)
     assert asks == ['Tới lượt quân nào?']
     assert app.board.turn == chess.BLACK
-    # Same position again in this session: remembered, not asked twice.
-    assert app.adopt_checkmate_board(area, image, placement.copy(), False)
-    assert len(asks) == 1
+    assert app.adopt_checkmate_board(
+        area, image, placement.copy(), False, known_turn=True, ask_turn=True)
+    assert len(asks) == 2
+
+
+def test_green_midgame_scan_confirms_turn_before_adopting():
+    app = bare_app()
+    target = queen_pawn_target()
+    app.auto_color = SimpleNamespace(get=lambda: True)
+    app.checkmate_reader = lambda: SimpleNamespace(
+        scores=lambda image, orientation: scores_for(target))
+    app.green_fallback_starts = lambda: [chess.Board()]
+    app.restore_position = lambda *args, **kwargs: False
+    app.calibrate = lambda *args, **kwargs: False
+    asks = []
+    app.ask_color_choice = lambda title, question: asks.append(question) or False
+    image = Image.open('reference_opening.png').convert('RGB').resize(
+        (495, 495), Image.Resampling.LANCZOS)
+    area = {'left': 0, 'top': 0, 'width': 495, 'height': 495}
+
+    assert app.accept_green_fallback(area, image)
+    assert asks == ['Tới lượt quân nào?']
+    assert app.board.board_fen() == target.board_fen()
+    assert app.board.turn == chess.BLACK
+
+
+def test_invalid_turn_choice_is_reasked():
+    app = bare_app()
+    board = chess.Board()
+    board.push_uci('e2e4')
+    board.push_uci('c7c5')
+    answers = iter((False, True))
+    asks = []
+    app.ask_color_choice = lambda title, question: (
+        asks.append(question) or next(answers))
+    warnings = []
+    original_showwarning = app_module.messagebox.showwarning
+    app_module.messagebox.showwarning = lambda *a, **k: warnings.append(a[0])
+    try:
+        assert app.ask_turn_choice(board) is True
+    finally:
+        app_module.messagebox.showwarning = original_showwarning
+    assert asks == ['Tới lượt quân nào?', 'Tới lượt quân nào?']
+    assert warnings == ['Lượt đi không hợp lệ']
 
 
 def test_start_position_does_not_ask_turn():
@@ -193,6 +235,8 @@ if __name__ == '__main__':
     test_window_resize_does_not_raise()
     test_read_board_fresh_black_bottom_midgame()
     test_refresh_updates_stale_start_position()
-    test_turn_asked_as_white_or_black_and_remembered()
+    test_non_start_position_always_asks_turn_even_when_reader_knows_it()
+    test_green_midgame_scan_confirms_turn_before_adopting()
+    test_invalid_turn_choice_is_reasked()
     test_start_position_does_not_ask_turn()
     print('Auto refresh, covered capture, Trắng/Đen turn: OK')

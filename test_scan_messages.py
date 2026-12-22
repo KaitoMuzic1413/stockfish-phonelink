@@ -6,7 +6,7 @@ from app import App, scan_message
 
 class Status:
     def __init__(self):self.text=''
-    def config(self,**kwargs):self.text=kwargs['text']
+    def configure(self,**kwargs):self.text=kwargs['text']
 
 
 def test_scan_messages_and_recovery():

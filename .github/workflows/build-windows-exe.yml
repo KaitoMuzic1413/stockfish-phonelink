@@ -33,12 +33,19 @@ jobs:
         shell: pwsh
         run: |
           python -m unittest test_app_paths test_scan_messages -v
+          python test_auto_refresh_turn.py
+          python test_window_and_color_mode.py
 
       - name: Build exe
         shell: pwsh
         run: |
           $engine = Join-Path $PWD "engine\stockfish"
-          $args = @('--noconsole','--onefile','--name','StockfishPhoneLink')
+          $buildRoot = Join-Path $PWD "build\pyinstaller-release"
+          $work = Join-Path $buildRoot "pyinstaller-work"
+          $spec = Join-Path $buildRoot "pyinstaller-spec"
+          $args = @('--clean','--noconfirm','--noconsole','--onedir','--name','StockfishPhoneLink',
+                    '--distpath',$buildRoot,'--workpath',$work,'--specpath',$spec,
+                    '--collect-all','customtkinter')
           if (-not (Test-Path (Join-Path $engine "stockfish-windows-x86-64-universal.exe"))) { throw "Stockfish engine missing" }
           $args += @('--add-data', "$engine;engine/stockfish")
           foreach ($f in @("windows_ocr.ps1","reference_opening.png","reference_checkmate.png")) {
@@ -46,15 +53,17 @@ jobs:
             $args += @('--add-data', "$f;.")
           }
           python -m PyInstaller @args app.py
+          New-Item -ItemType Directory -Force -Path PhoneLink-App | Out-Null
+          Copy-Item (Join-Path $buildRoot "StockfishPhoneLink\*") PhoneLink-App -Recurse -Force
 
       - name: Package release zip
         shell: pwsh
         run: |
           $stage = "dist/package/StockfishPhoneLink"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item dist/StockfishPhoneLink.exe $stage/
-          if (Test-Path engine/stockfish) { Copy-Item engine/stockfish $stage/stockfish -Recurse }
-          Copy-Item README.md $stage/
+          Copy-Item PhoneLink-App\* $stage/ -Recurse
+          Copy-Item README.md $stage/ -Force
+          Copy-Item engine\stockfish\Copying.txt,engine\stockfish\AUTHORS $stage/
           Compress-Archive -Path "$stage/*" -DestinationPath dist/StockfishPhoneLink-win64-exe.zip -Force
           (Get-FileHash dist/StockfishPhoneLink-win64-exe.zip -Algorithm SHA256).Hash + "  StockfishPhoneLink-win64-exe.zip" | Set-Content dist/StockfishPhoneLink-win64-exe.zip.sha256
 

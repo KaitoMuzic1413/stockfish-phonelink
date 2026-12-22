@@ -1,8 +1,9 @@
 import sys
 sys.path.insert(0, 'vendor')
+from types import SimpleNamespace
 from PIL import Image, ImageDraw
 import chess
-from app import App, describe_move
+from app import App, checkmate_turn, describe_move
 from piece_recognizer import PieceRecognizer, REFERENCES, board_visible, infer_turn, last_move_from_highlights
 
 reader=PieceRecognizer()
@@ -31,8 +32,86 @@ for uci,white_bottom,word in [('g1f3',True,'lên trái'),('g1f3',False,'về ph�
     assert move_direction(chess.Move.from_uci(uci),white_bottom)==word
 assert 'lên' in describe_move(board,chess.Move.from_uci('e2e4'))
 
+def test_checkmate_turn_is_inferred_from_piece_placement():
+    mate=chess.Board()
+    for move in ('f2f3','e7e5','g2g4','d8h4'):
+        mate.push_uci(move)
+    placement=chess.Board(None)
+    for square,piece in mate.piece_map().items():
+        placement.set_piece_at(square,piece)
+    assert checkmate_turn(placement)==chess.WHITE
+
+
+def test_synchronization_sets_mated_side_to_move_without_prompt():
+    mate=chess.Board()
+    for move in ('f2f3','e7e5','g2g4','d8h4'):
+        mate.push_uci(move)
+    placement=chess.Board(None)
+    for square,piece in mate.piece_map().items():
+        placement.set_piece_at(square,piece)
+    app=App.__new__(App)
+    app.board=chess.Board(); app.orientation=True
+    app.white=SimpleNamespace(set=lambda value:None)
+    app.last_moves={chess.WHITE:'—',chess.BLACK:'—'}
+    app.ask_turn_choice=lambda board: (_ for _ in ()).throw(
+        AssertionError('Checkmate position should determine the turn'))
+    app.sync_highlighted_move=lambda image:False
+    app.fen=SimpleNamespace(set=lambda value:None)
+    app.draw=lambda:None
+    app.update_history=lambda:None
+    app.mode=None; app.analyzed=None; app.selected=None
+    assert app.adopt_checkmate_board({},None,placement,True,ask_turn=True)
+    assert app.board.turn==chess.WHITE and app.board.is_checkmate()
+
+
+class RecordingCanvas:
+    def __init__(self):
+        self.rectangles=[]; self.ovals=[]
+    def delete(self,*args):pass
+    def winfo_width(self):return 800
+    def winfo_height(self):return 800
+    def create_rectangle(self,*args,**kwargs):self.rectangles.append(kwargs)
+    def create_oval(self,*args,**kwargs):self.ovals.append(kwargs)
+    def create_text(self,*args,**kwargs):pass
+
+
+def test_check_highlights_king_and_checkmate_is_reported():
+    board=chess.Board(None)
+    board.set_piece_at(chess.H1,chess.Piece(chess.KING,chess.WHITE))
+    board.set_piece_at(chess.H8,chess.Piece(chess.KING,chess.BLACK))
+    board.set_piece_at(chess.A8,chess.Piece(chess.ROOK,chess.WHITE))
+    board.turn=chess.BLACK
+    assert board.is_check() and not board.is_checkmate()
+    app=App.__new__(App)
+    app.board=board; app.orientation=True; app.selected=None
+    app.muted='#acb9c7'; app.suggested_move=None; app.suggestion_fen=None
+    app.tracking_paused=False; app.animation=None
+    canvas=RecordingCanvas()
+    app.draw_on(canvas,primary=True)
+    assert any(rect.get('fill')=='#e57373' for rect in canvas.rectangles)
+    assert any(oval.get('outline')=='#c62828' for oval in canvas.ovals)
+
+    mate=chess.Board()
+    for move in ('f2f3','e7e5','g2g4','d8h4'):
+        mate.push_uci(move)
+    values={}
+    class Label:
+        def __init__(self):self.options={}
+        def configure(self,**kwargs):
+            self.options.update(kwargs); values.update(kwargs)
+    app.board=mate; app.cancel_analysis=lambda:None
+    app.busy=True; app.pending=True
+    app.suggested_move=chess.Move.from_uci('e2e4'); app.suggestion_fen=mate.fen()
+    app.move=Label(); app.line=Label(); app.status=Label(); app.draw=lambda:None
+    app.analyze(mate)
+    assert values['text']=='Chiếu hết — Đen thắng'
+    assert app.move.options['text']=='CHIẾU HẾT'
+    assert app.line.options['text']=='Đen thắng'
+    assert not app.busy and not app.pending
+    assert app.suggested_move is None and app.suggestion_fen is None
+
 class Value:
-    def config(self,**kwargs):pass
+    def configure(self,**kwargs):pass
 app=App.__new__(App)
 app.running=True; app.status=Value()
 app.board=chess.Board(); app.board.push_uci('e2e4')
@@ -47,4 +126,7 @@ app.receive_checkmate({'placement':app.board.copy(),'image':None})
 assert app.tracking_paused
 app.receive_checkmate({'placement':app.board.copy(),'image':None})
 assert not app.tracking_paused
+test_checkmate_turn_is_inferred_from_piece_placement()
+test_synchronization_sets_mated_side_to_move_without_prompt()
+test_check_highlights_king_and_checkmate_is_reported()
 print('Checkmate recognition, obstruction, resumption and directions: OK')

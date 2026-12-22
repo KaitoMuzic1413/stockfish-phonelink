@@ -58,8 +58,8 @@ app.fen=SimpleNamespace(set=lambda value:None)
 app.update_history=lambda:None
 app.busy=True
 app.white=SimpleNamespace(set=lambda value:None,get=lambda:True)
-app.move=SimpleNamespace(config=lambda **kw:None)
-app.line=SimpleNamespace(config=lambda **kw:None)
+app.move=SimpleNamespace(configure=lambda **kw:None)
+app.line=SimpleNamespace(configure=lambda **kw:None)
 app.set_scan_problem=lambda *args:None
 app.analyze=lambda board:None
 app.cancel_analysis=lambda:None
