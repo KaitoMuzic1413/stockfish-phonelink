@@ -16,7 +16,7 @@ def test_scan_messages_and_recovery():
     app.sync_signature=None; app.sync_count=0
     app.scan_problem_message=''
     app.set_scan_problem('phone_missing')
-    assert 'Không thấy Phone Link' in app.status.text
+    assert 'Không thấy cửa sổ Phone Link' in app.status.text
     app.receive_checkmate({'problem':'board_missing'})
     assert 'Đang xác nhận' in app.status.text
     app.board_unavailable_since=time.monotonic()-3
