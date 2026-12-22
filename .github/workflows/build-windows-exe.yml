@@ -43,16 +43,19 @@ jobs:
           $buildRoot = Join-Path $PWD "build\pyinstaller-release"
           $work = Join-Path $buildRoot "pyinstaller-work"
           $spec = Join-Path $buildRoot "pyinstaller-spec"
-          $args = @('--clean','--noconfirm','--noconsole','--onedir','--name','StockfishPhoneLink',
+          New-Item -ItemType Directory -Force -Path $buildRoot, $work, $spec | Out-Null
+          $pyinstallerArgs = @('--clean','--noconfirm','--noconsole','--onedir','--name','StockfishPhoneLink',
                     '--distpath',$buildRoot,'--workpath',$work,'--specpath',$spec,
                     '--collect-all','customtkinter')
           if (-not (Test-Path (Join-Path $engine "stockfish-windows-x86-64-universal.exe"))) { throw "Stockfish engine missing" }
-          $args += @('--add-data', "$engine;engine/stockfish")
+          $pyinstallerArgs += @('--add-data', "$engine;engine/stockfish")
           foreach ($f in @("windows_ocr.ps1","reference_opening.png","reference_checkmate.png")) {
-            if (-not (Test-Path $f)) { throw "Missing required resource: $f" }
-            $args += @('--add-data', "$f;.")
+            $resource = Join-Path $PWD $f
+            if (-not (Test-Path $resource)) { throw "Missing required resource: $resource" }
+            $pyinstallerArgs += @('--add-data', "$resource;.")
           }
-          python -m PyInstaller @args app.py
+          python -m PyInstaller @pyinstallerArgs app.py
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed" }
           New-Item -ItemType Directory -Force -Path PhoneLink-App | Out-Null
           Copy-Item (Join-Path $buildRoot "StockfishPhoneLink\*") PhoneLink-App -Recurse -Force
 
